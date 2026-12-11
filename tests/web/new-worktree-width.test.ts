@@ -15,6 +15,6 @@ describe('the New worktree dialog, by width', () => {
   it('has a set width, so what you type never resizes it', () => {
     expect(rule('.wd-modal.wd-new-worktree')).toMatch(/\n\s*width: min\(460px, calc\(100vw - 24px\)\);/);
     const tsx = fs.readFileSync(path.join(__dirname, '../../src/web/src/components/Sidebar/NewWorktreeModal.tsx'), 'utf8');
-    expect(tsx).toContain('className="wd-modal wd-new-worktree"');
+    expect(tsx).toContain("'wd-modal wd-new-worktree'");
   });
 });
