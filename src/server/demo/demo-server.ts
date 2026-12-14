@@ -923,6 +923,8 @@ export async function startDemoServer(opts: DemoServerOptions): Promise<DiffServ
     return c.json(r.wire satisfies AddRepoWire);
   });
 
+  // The demo's creations are instant: nothing is ever in flight.
+  app.get('/api/worktrees/progress', (c) => c.json({}));
   app.post('/api/worktrees', async (c) => {
     const body = await json(c);
     if (typeof body.target !== 'string' || !body.target) return c.json({ error: 'target is required' }, 400);
