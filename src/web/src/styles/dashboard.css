@@ -3789,21 +3789,9 @@ td.wd-st-col-when {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-.wd-new-session-form .wd-modal-header,
-.wd-new-session-form .wd-modal-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.wd-new-session-form .wd-modal-footer {
-  justify-content: flex-end;
-}
-.wd-new-session-form .wd-modal-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
 }
 
 /* The leader's wait (LeaderStrip): the keys that can follow, along the bottom. */
