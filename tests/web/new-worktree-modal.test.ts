@@ -547,3 +547,19 @@ describe('no branch name (reported: a session meant for main started on a featur
     expect(ownFolderNote(undefined, '')).toBeNull();
   });
 });
+
+describe('in work web: Create hands the creation over and the dialog closes at once', () => {
+  it('calls start with the request and closes; it neither waits for the server nor creates by itself', async () => {
+    const start = vi.fn();
+    const { onClose, onCreated } = await open({ start });
+    type(container.querySelector<HTMLTextAreaElement>('textarea')!, 'Add CSV export');
+    await flush();
+    await submit();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(start.mock.calls[0][0]).toMatchObject({ target: 'jobly', prompt: 'Add CSV export' });
+    expect(start.mock.calls[0][0].branch).toBeTruthy();
+    expect(api.createWorktree).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onCreated).not.toHaveBeenCalled();
+  });
+});

@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ProjectPicker } from './ProjectPicker.js';
-import { createWorktree, fetchBranchCheck, fetchProjects, lookupPr, type ProjectSummary } from '../../api/panes.js';
+import {
+  createWorktree,
+  fetchBranchCheck,
+  fetchProjects,
+  lookupPr,
+  type CreateWorktreeRequest,
+  type ProjectSummary,
+} from '../../api/panes.js';
 import type { BranchCheck } from '../../../../core/api-types.js';
 import { suggestBranch } from '../../state/branch-suggest.js';
 import { onBranchChange } from '../../utils/branch-input.js';
@@ -37,6 +44,11 @@ interface Props {
   findPr?: (ref: string, target?: string) => Promise<PrToStart>;
   /** Test seam; defaults to GET /api/accounts. */
   loadAccounts?: () => Promise<AccountsWire>;
+  /**
+   * work web passes this: Create hands the request over and the dialog closes at once; the creation goes on in the
+   * background and the rail shows it (state/creations.ts). Without it the dialog creates and waits, as it used to.
+   */
+  start?: (req: CreateWorktreeRequest) => void;
 }
 
 /** What a branch check means for what you're about to create; null when it's simply new. Pure. */
@@ -109,6 +121,7 @@ export function NewWorktreeModal({
   checkBranch = fetchBranchCheck,
   findPr = lookupPr,
   loadAccounts = fetchAccounts,
+  start,
 }: Props) {
   const [projects, setProjects] = useState<{
     singles: ProjectSummary[];
@@ -276,18 +289,25 @@ export function NewWorktreeModal({
       const r = await checkBranch(target.trim(), finalBranch).catch(() => null);
       if (r?.free) finalBranch = r.free;
     }
+    const req: CreateWorktreeRequest = {
+      target: target.trim(),
+      branch: finalBranch,
+      base: base.trim() || undefined,
+      issueKey: initial?.issueKey,
+      prompt: prompt.trim() || undefined,
+      name: name.trim() || undefined,
+      // Only a pick other than the configured default is sent: without one the server uses the default.
+      account: otherAccount || undefined,
+      ...(coordinate ? { coordinate: true } : {}),
+    };
+    // In work web: the creation goes on in the rail, so there is nothing to wait for here.
+    if (start) {
+      start(req);
+      onClose();
+      return;
+    }
     try {
-      const res = await createWorktree({
-        target: target.trim(),
-        branch: finalBranch,
-        base: base.trim() || undefined,
-        issueKey: initial?.issueKey,
-        prompt: prompt.trim() || undefined,
-        name: name.trim() || undefined,
-        // Only a pick other than the configured default is sent: without one the server uses the default.
-        account: otherAccount || undefined,
-        ...(coordinate ? { coordinate: true } : {}),
-      });
+      const res = await createWorktree(req);
       if (res.startError) {
         setCreatedNoStart({ id: res.sessionId, reason: res.startError });
         setSubmitting(false);

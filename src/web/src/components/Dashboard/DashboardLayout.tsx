@@ -3,6 +3,7 @@ import type { PlacePatch, RailLayout, RailViewId, SectionOp } from '../../../../
 import { renameSession, type SessionSummary } from '../../api/client.js';
 import type { DashboardRoute } from '../../state/dashboard-route.js';
 import type { PrLookup } from '../../state/session-display.js';
+import type { Creation } from '../../state/creations.js';
 import { TopNav } from './TopNav.js';
 import { SessionRail } from './SessionRail.js';
 import { RAIL_SPEC, ResizeDivider, useResizableSize } from '../Layout/ResizeDivider.js';
@@ -15,6 +16,8 @@ interface Props {
   /** The session rail folded away (the Reviews tab's toggle): the main slot takes the width. */
   railFolded?: boolean;
   sessions: SessionSummary[];
+  /** Worktrees being made in the background (the rail shows each with a bar). */
+  creating?: Creation[];
   onSelectTab: (tab: DashboardRoute['tab']) => void;
   onSelectSession: (id: string) => void;
   onHome: () => void;
@@ -68,6 +71,7 @@ export function DashboardLayout({
   route,
   railFolded = false,
   sessions,
+  creating,
   onSelectTab,
   onSelectSession,
   onHome,
@@ -136,6 +140,7 @@ export function DashboardLayout({
         {railOpen && <div className="wd-dash-rail-backdrop" onClick={() => setRailOpen(false)} aria-hidden />}
         <SessionRail
           sessions={sessions}
+          creating={creating}
           activeSessionId={route.sessionId}
           onSelect={(id) => {
             setRailOpen(false);
