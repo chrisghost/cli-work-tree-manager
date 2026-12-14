@@ -883,13 +883,13 @@
   accent-color: var(--accent, currentColor);
 }
 /* New worktree's temporary sessions (not created yet): a dashed row each above the list, × to discard. */
-.wd-dash-rail-drafts {
+.wd-dash-rail-new-sessions {
   list-style: none;
   margin: 0;
   padding: 0 6px 4px;
   flex-shrink: 0;
 }
-.wd-dash-rail-draft {
+.wd-dash-rail-new-session {
   position: relative;
 }
 .wd-dash-rail-item-draft {
@@ -912,7 +912,7 @@
   cursor: pointer;
   opacity: 0;
 }
-.wd-dash-rail-draft:hover .wd-dash-rail-draft-discard,
+.wd-dash-rail-new-session:hover .wd-dash-rail-draft-discard,
 .wd-dash-rail-draft-discard:focus-visible {
   opacity: 1;
 }
@@ -920,4 +920,10 @@
   background: var(--hover);
   color: var(--fg);
 }
+/* Create under way: the row is busy, not clickable-looking; a spinner and "initializing…" on its second line. */
+.wd-dash-rail-item-creating .wd-dash-rail-slot {
+  color: var(--accent);
+}
+.wd-dash-rail-item-creating .wd-dash-rail-summary {
+  color: var(--accent);
 }
