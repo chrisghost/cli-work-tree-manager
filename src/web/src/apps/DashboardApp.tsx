@@ -91,6 +91,7 @@ import { TerminalDeck } from '../components/Terminal/TerminalDeck.js';
 import { preloadTerminal } from '../components/Terminal/LazyPtyView.js';
 import { nextInQueue, queuePosition, startQueue, type ReviewQueue } from '../state/review-queue.js';
 import { NewWorktreeModal } from '../components/Sidebar/NewWorktreeModal.js';
+import type { CreationState } from '../state/creation-progress.js';
 import { draftId, isDraftId, type SessionDraft } from '../state/session-drafts.js';
 import { DeleteSessionModal } from '../components/Dashboard/DeleteSessionModal.js';
 import { ForkSessionModal } from '../components/Dashboard/ForkSessionModal.js';
@@ -217,14 +218,14 @@ export function DashboardApp({
   // while you look at other sessions, gone when Create has made the real one or when it is discarded.
   const [drafts, setDrafts] = useState<SessionDraft[]>([]);
   const draftCount = useRef(0);
-  // The drafts whose Create is under way: their rail row says "initializing…".
-  const [creating, setCreating] = useState<Set<string>>(new Set());
+  // The drafts whose Create is under way, with what the setup says it is doing: their rail row shows it.
+  const [creating, setCreating] = useState<Map<string, CreationState>>(new Map());
   const setDraftCreating = useCallback(
-    (id: string, on: boolean) =>
+    (id: string, state: CreationState | null) =>
       setCreating((cur) => {
-        if (cur.has(id) === on) return cur;
-        const next = new Set(cur);
-        if (on) next.add(id);
+        if (!state && !cur.has(id)) return cur;
+        const next = new Map(cur);
+        if (state) next.set(id, state);
         else next.delete(id);
         return next;
       }),
@@ -681,7 +682,7 @@ export function DashboardApp({
   const endDraft = useCallback(
     (id: string, then?: () => void) => {
       setDrafts((cur) => cur.filter((d) => d.id !== id));
-      setDraftCreating(id, false);
+      setDraftCreating(id, null);
       if (routeRef.current.sessionId === id) {
         if (then) then();
         else navigate({ tab: routeRef.current.tab, sessionId: null, sessionSubTab: 'term' });
@@ -1064,7 +1065,7 @@ export function DashboardApp({
         onRailShownChange={onRailShownChange}
         onHome={goHome}
         onNewWorktree={(project) => openNew(project ? { target: project } : null)}
-        drafts={drafts.map((d) => ({ id: d.id, creating: creating.has(d.id) }))}
+        drafts={drafts.map((d) => ({ id: d.id, creating: creating.get(d.id) }))}
         onDiscardDraft={(id) => endDraft(id)}
         inboxCount={inboxCount}
         reviewsCount={reviewsCount}
@@ -1103,7 +1104,7 @@ export function DashboardApp({
             <NewWorktreeModal
               page
               active={route.sessionId === d.id}
-              onSubmittingChange={(on) => setDraftCreating(d.id, on)}
+              onCreation={(state) => setDraftCreating(d.id, state)}
               title="New session"
               initial={d.initial}
               onCreated={(id, result) => {

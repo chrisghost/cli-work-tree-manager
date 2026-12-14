@@ -1,3 +1,4 @@
+import type { CreationState } from '../../state/creation-progress.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PlacePatch, RailLayout, RailViewId, SectionOp } from '../../../../core/rail/rail-layout.js';
 import { renameSession, type SessionSummary } from '../../api/client.js';
@@ -24,7 +25,7 @@ interface Props {
   /** Open New worktree; with a project when the rail's Project heading asked. */
   onNewWorktree: (project?: string) => void;
   /** The temporary sessions New worktree opened (ids), and how one is thrown away from the rail. */
-  drafts?: { id: string; creating?: boolean }[];
+  drafts?: { id: string; creating?: CreationState }[];
   onDiscardDraft?: (id: string) => void;
   /** Badge on the Inbox tab. */
   inboxCount?: number;

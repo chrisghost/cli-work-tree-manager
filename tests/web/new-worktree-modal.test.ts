@@ -24,6 +24,7 @@ vi.mock('../../src/web/src/api/panes.js', () => ({
       ],
     },
   createWorktree: (req: unknown) => api.createWorktree(req),
+  fetchWorktreeProgress: async () => ({}),
   fetchBranchCheck: (t: string, b: string) => api.checkBranch(t, b),
   lookupPr: () => Promise.reject(new Error('not in tests: pass findPr')),
   uploadPastedImage: (b: Blob) => api.upload(b),
@@ -411,17 +412,30 @@ describe('a branch that is not new', () => {
     expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
   });
 
-  it('Ctrl+Enter in the prompt creates; Enter is a new line', async () => {
-    await open({ initial: { target: 'jobly' } });
+  it("sends an id of its own with Create and reports the creation while it runs (the draft's rail row shows it)", async () => {
+    let finish!: (r: { sessionId: string }) => void;
+    api.createWorktree.mockImplementation(() => new Promise((res) => (finish = res)));
+    const onCreation = vi.fn();
+    const { onCreated } = await open({ initial: { target: 'jobly', branch: 'feat/csv' }, page: true, onCreation });
     await act(async () => typeArea('Add CSV export'));
-    await act(async () => void textarea().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
-    expect(api.createWorktree).not.toHaveBeenCalled();
-    await act(
-      async () =>
-        void textarea().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true })),
-    );
+    await submit();
+    expect(api.createWorktree).toHaveBeenCalledWith(expect.objectContaining({ opId: expect.stringMatching(/\S+/) }));
+    expect(onCreation).toHaveBeenLastCalledWith({ target: 'jobly', branch: 'feat/csv', progress: null });
+    await act(async () => finish({ sessionId: 's1' }));
     await settle();
-    expect(api.createWorktree).toHaveBeenCalledWith(expect.objectContaining({ branch: 'feat/csv-export', prompt: 'Add CSV export' }));
+    expect(onCreated).toHaveBeenCalledWith('s1', expect.anything());
+  });
+
+  it("a Create that fails ends the creation: the draft's row goes back to waiting, and the error shows", async () => {
+    api.createWorktree.mockRejectedValue(new Error('branch is checked out elsewhere'));
+    const onCreation = vi.fn();
+    await open({ initial: { target: 'jobly', branch: 'feat/csv' }, page: true, onCreation });
+    await act(async () => typeArea('Add CSV export'));
+    await submit();
+    await settle();
+    expect(onCreation).toHaveBeenCalledWith({ target: 'jobly', branch: 'feat/csv', progress: null });
+    expect(onCreation).toHaveBeenLastCalledWith(null);
+    expect(container.textContent).toContain('branch is checked out elsewhere');
   });
 
   it('folded More options still says what is set in it, and opens when its base is the problem', async () => {

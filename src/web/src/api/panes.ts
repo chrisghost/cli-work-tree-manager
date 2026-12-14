@@ -275,6 +275,8 @@ export function deleteTask(id: number): Promise<{ tasks: TaskItem[] }> {
 }
 
 export interface CreateWorktreeRequest {
+  /** An id of the form's own: what the creation is doing can be asked for under it (`fetchWorktreeProgress`). */
+  opId?: string;
   target: string;
   branch: string;
   base?: string;
@@ -321,6 +323,11 @@ export async function uploadPastedImage(image: Blob): Promise<string> {
 /** Forget a pasted image (removed from the prompt, or the dialog closed). Best effort: the sweep takes what this misses. */
 export function discardPastedImage(id: string): void {
   void fetch(`/api/pasted-images/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+}
+
+/** What a creation in flight is doing (GET /api/worktrees/progress); `{}` when nothing is known of it (yet). */
+export function fetchWorktreeProgress(opId: string): Promise<Partial<import('../../../core/api-types.js').SetupProgress>> {
+  return getJson(`/api/worktrees/progress?op=${encodeURIComponent(opId)}`);
 }
 
 export function createWorktree(req: CreateWorktreeRequest): Promise<CreateWorktreeResponse> {

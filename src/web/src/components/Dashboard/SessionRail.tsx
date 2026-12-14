@@ -43,6 +43,7 @@ import { keyLabel, useKeyCommand, useKeyCommands } from '../../state/keyboard.js
 import { accountLabel, DEFAULT_ACCOUNT, hasAccounts, hasMultipleAccounts, identityOf, type KnownAccounts } from '../../state/accounts.js';
 import { snoozeLabel } from '../../../../core/rail/snooze.js';
 import { draftRowText } from '../../state/session-drafts.js';
+import { creationFraction, creationTitle, logMark, progressLabel, type CreationState } from '../../state/creation-progress.js';
 import { Badge, Button, Input, Menu, Segmented, type MenuItem } from '../../ui/index.js';
 
 interface Props {
@@ -56,7 +57,7 @@ interface Props {
   /** Open New worktree; with a project when asked from its heading (the Project view's +). */
   onNewWorktree: (project?: string) => void;
   /** Temporary sessions (New worktree, not created yet): a row each above the list, `onSelect` opens one, × discards it. */
-  drafts?: { id: string; creating?: boolean }[];
+  drafts?: { id: string; creating?: CreationState }[];
   onDiscardDraft?: (id: string) => void;
   /** Open PRs for a session (from the PRs pane data); optional — rows just
    *  skip the badge without it. */
@@ -626,52 +627,38 @@ export function SessionRail({
       </header>
       {drafts.length > 0 && (
         <ul className="wd-dash-rail-new-sessions" aria-label="New sessions not created yet">
-          {drafts.map(({ id, creating = false }) => {
-            const text = draftRowText(creating);
-            return (
-              <li key={id} className="wd-dash-rail-new-session">
+          {drafts.map((d) => (
+            <li key={d.id} className="wd-dash-rail-new-session">
+              <button
+                type="button"
+                className={
+                  'wd-dash-rail-item wd-dash-rail-item-draft' +
+                  (d.creating ? ' wd-dash-rail-item-creating' : '') +
+                  (d.id === activeSessionId ? ' wd-dash-rail-item-active' : '')
+                }
+                aria-busy={!!d.creating}
+                onClick={() => onSelect(d.id)}
+                title={
+                  d.creating
+                    ? creatingTooltip(d.creating)
+                    : 'New session: not created yet. Its text and settings are kept while you look at other sessions.'
+                }
+              >
+                <DraftRowBody creating={d.creating} />
+              </button>
+              {onDiscardDraft && !d.creating && (
                 <button
                   type="button"
-                  className={
-                    'wd-dash-rail-item wd-dash-rail-item-draft' +
-                    (creating ? ' wd-dash-rail-item-creating' : '') +
-                    (id === activeSessionId ? ' wd-dash-rail-item-active' : '')
-                  }
-                  aria-busy={creating}
-                  onClick={() => onSelect(id)}
-                  title={
-                    creating
-                      ? 'Creating this session: the worktree is being made and its Claude started.'
-                      : 'New session: not created yet. Its text and settings are kept while you look at other sessions.'
-                  }
+                  className="wd-dash-rail-draft-discard"
+                  onClick={() => onDiscardDraft(d.id)}
+                  title="Discard this new session"
+                  aria-label="Discard this new session"
                 >
-                  <span className="wd-dash-rail-lines">
-                    <span className="wd-dash-rail-line">
-                      <span className="wd-dash-rail-name">New session</span>
-                      <span className="wd-dash-rail-slot">{text.slot}</span>
-                    </span>
-                    <span className="wd-dash-rail-line wd-dash-rail-sub">
-                      {creating && <span className="wd-spinner" aria-hidden="true" />}
-                      <span className="wd-dash-rail-summary" role={creating ? 'status' : undefined}>
-                        {text.line}
-                      </span>
-                    </span>
-                  </span>
+                  ×
                 </button>
-                {onDiscardDraft && !creating && (
-                  <button
-                    type="button"
-                    className="wd-dash-rail-draft-discard"
-                    onClick={() => onDiscardDraft(id)}
-                    title="Discard this new session"
-                    aria-label="Discard this new session"
-                  >
-                    ×
-                  </button>
-                )}
-              </li>
-            );
-          })}
+              )}
+            </li>
+          ))}
         </ul>
       )}
 
@@ -1159,5 +1146,60 @@ function RenameRow({
         </span>
       </span>
     </div>
+  );
+}
+
+/** What the setup has said, last twelve lines, for a creating draft's tooltip. */
+function creatingTooltip(c: CreationState): string {
+  const log = (c.progress?.log ?? []).slice(-12).map((l) => `${logMark(l.kind)} ${l.text}`);
+  return [`Creating ${creationTitle(c) || 'this session'}: the worktree is being made and its Claude started.`, ...log].join('\n');
+}
+
+/**
+ * A draft's row: waiting to be filled in ("New session · draft · no project yet"), or being created: its project and
+ * branch, what the setup is doing with a spinner (`initializing…` before it says anything), its last log line and a
+ * bar that fills as the repos are done (a group of many repos takes a while; one repo has a bar that just moves).
+ */
+function DraftRowBody({ creating }: { creating?: CreationState }) {
+  if (!creating) {
+    const text = draftRowText();
+    return (
+      <span className="wd-dash-rail-lines">
+        <span className="wd-dash-rail-line">
+          <span className="wd-dash-rail-name">New session</span>
+          <span className="wd-dash-rail-slot">{text.slot}</span>
+        </span>
+        <span className="wd-dash-rail-line wd-dash-rail-sub">
+          <span className="wd-dash-rail-summary">{text.line}</span>
+        </span>
+      </span>
+    );
+  }
+  const fraction = creationFraction(creating.progress);
+  const log = creating.progress?.log ?? [];
+  const last = log[log.length - 1];
+  return (
+    <span className="wd-dash-rail-lines">
+      <span className="wd-dash-rail-line">
+        <span className="wd-dash-rail-name">{creationTitle(creating) || 'New session'}</span>
+        <span className="wd-dash-rail-slot">creating</span>
+      </span>
+      <span className="wd-dash-rail-line wd-dash-rail-sub">
+        <span className="wd-spinner" aria-hidden="true" />
+        <span className="wd-dash-rail-summary" role="status">
+          {progressLabel(creating.progress)}
+        </span>
+      </span>
+      {last && (
+        <span className="wd-dash-rail-line wd-dash-rail-sub wd-rail-creating-last">
+          {logMark(last.kind)} {last.text}
+        </span>
+      )}
+      <progress
+        className="wd-rail-creating-bar"
+        aria-label={`Creating ${creationTitle(creating) || 'a session'}`}
+        {...(fraction === null ? {} : { max: 1, value: fraction })}
+      />
+    </span>
   );
 }

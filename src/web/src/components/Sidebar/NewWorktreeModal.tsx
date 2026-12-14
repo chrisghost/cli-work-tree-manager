@@ -18,6 +18,7 @@ import { fetchAccounts } from '../../api/client.js';
 import { accountLabel, accountName } from '../../state/accounts.js';
 import type { AccountsWire } from '../../../../core/api-types.js';
 import { parsePrRef, workOnPrPrompt, type PrToStart } from '../../../../core/pr/pr-ref.js';
+import { useCreationProgress, type CreationState } from '../../state/creation-progress.js';
 import { Button, Input, Select, TextArea } from '../../ui/index.js';
 
 interface Props {
@@ -40,8 +41,8 @@ interface Props {
   page?: boolean;
   /** With `page`: whether it is the one on screen (it is hidden, not unmounted, when it isn't). */
   active?: boolean;
-  /** Told whenever Create is under way or has ended (the draft's rail row shows "initializing…"). */
-  onSubmittingChange?: (submitting: boolean) => void;
+  /** Told while Create is under way (what the setup says it is doing; the draft's rail row shows it), and null once it has ended. */
+  onCreation?: (creation: CreationState | null) => void;
   /** Called with the new session id on successful create; `started` when
    *  Claude was started with the prompt (open its terminal). */
   onCreated: (sessionId: string, result?: { started?: 'started' | 'queued' | 'after-setup'; warnings?: string[] }) => void;
@@ -123,7 +124,7 @@ export function NewWorktreeModal({
   title = 'New worktree',
   page = false,
   active = true,
-  onSubmittingChange,
+  onCreation,
   onCreated,
   onClose,
   onManageRepos,
@@ -279,11 +280,16 @@ export function NewWorktreeModal({
   // Created, but Claude didn't start: say so here, then let them go on.
   const [createdNoStart, setCreatedNoStart] = useState<{ id: string; reason: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const submittingChange = useRef(onSubmittingChange);
-  submittingChange.current = onSubmittingChange;
+  // The creation's own id: the server says what it is doing under it (setup-progress.ts), polled while it runs.
+  const [opId, setOpId] = useState<string | null>(null);
+  const creationProgress = useCreationProgress(submitting ? opId : null);
+  const creationChange = useRef(onCreation);
+  creationChange.current = onCreation;
+  const projectNow = target.trim();
+  const branchNow = branch.trim();
   useEffect(() => {
-    submittingChange.current?.(submitting);
-  }, [submitting]);
+    creationChange.current?.(submitting ? { target: projectNow, branch: branchNow, progress: creationProgress } : null);
+  }, [submitting, projectNow, branchNow, creationProgress]);
   const [error, setError] = useState<string | null>(null);
   const firstFocusRef = useRef<HTMLSelectElement | HTMLInputElement | HTMLTextAreaElement | null>(null);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
@@ -352,6 +358,8 @@ export function NewWorktreeModal({
       setError('An image is still being kept: a moment.');
       return;
     }
+    const op = crypto.randomUUID();
+    setOpId(op);
     setSubmitting(true);
     setError(null);
     // A suggestion not checked yet (created within the pause): ask now, so it can't land on a taken branch.
@@ -363,6 +371,7 @@ export function NewWorktreeModal({
     const toSend = imagesToSend(prompt, images);
     try {
       const res = await createWorktree({
+        opId: op,
         target: target.trim(),
         branch: finalBranch,
         base: base.trim() || undefined,

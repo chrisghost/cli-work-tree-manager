@@ -13,6 +13,7 @@ vi.mock('../../src/web/src/api/events.js', () => ({ useSse: () => undefined }));
 vi.mock('../../src/web/src/api/panes.js', () => ({
   fetchProjects: async () => ({ groups: [], singles: [{ name: 'jobly', kind: 'single', path: 'C:/repos/jobly' }] }),
   createWorktree: (req: unknown) => api.createWorktree(req),
+  fetchWorktreeProgress: async () => ({}),
   fetchBranchCheck: async (_t: string, b: string) => ({ branch: b, valid: true, exists: false, session: null, free: b }),
   lookupPr: () => Promise.reject(new Error('unused')),
 }));

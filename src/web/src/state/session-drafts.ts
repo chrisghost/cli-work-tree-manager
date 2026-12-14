@@ -19,9 +19,9 @@ export interface SessionDraft {
 
 const PREFIX = 'draft-';
 
-/** What a draft's rail row says: waiting for you to fill it in, or being made (Create was clicked). Pure. */
-export function draftRowText(creating: boolean): { slot: string; line: string } {
-  return creating ? { slot: 'creating', line: 'initializing…' } : { slot: 'draft', line: 'no project yet' };
+/** What a draft's rail row says while it waits for you to fill it in. Its text while being made is `progressLabel` (creation-progress.ts). Pure. */
+export function draftRowText(): { slot: string; line: string } {
+  return { slot: 'draft', line: 'no project yet' };
 }
 
 export function draftId(n: number): string {

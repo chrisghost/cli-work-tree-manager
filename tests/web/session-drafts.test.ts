@@ -11,8 +11,7 @@ describe('session drafts (New worktree as a temporary session)', () => {
     expect(isDraftId('')).toBe(false);
   });
 
-  it('says what its rail row is doing: waiting to be filled in, or initializing once Create is clicked', () => {
-    expect(draftRowText(false)).toEqual({ slot: 'draft', line: 'no project yet' });
-    expect(draftRowText(true)).toEqual({ slot: 'creating', line: 'initializing…' });
+  it('says what its rail row is doing while it waits to be filled in', () => {
+    expect(draftRowText()).toEqual({ slot: 'draft', line: 'no project yet' });
   });
 });
