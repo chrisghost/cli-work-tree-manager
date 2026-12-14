@@ -816,11 +816,19 @@ async function setupGroupWorktree(
   const fetched = new Set<string>();
   if (toCreate.length > 1) {
     report('info', `Fetching ${toCreate.length} repos…`);
+    // Each one says so as it lands: the fetch is the long, otherwise silent wait of a big group (work web shows these lines).
+    let settled = 0;
     await Promise.all(
       toCreate.map((alias) =>
         fetchRemoteAsync(config.repos[alias]).then(
-          () => void fetched.add(alias),
-          (err: Error) => debug('group fetch failed', { alias, error: err.message }),
+          () => {
+            fetched.add(alias);
+            report('detail', `  Fetched ${alias} (${++settled} of ${toCreate.length})`);
+          },
+          (err: Error) => {
+            debug('group fetch failed', { alias, error: err.message });
+            report('detail', `  Could not fetch ${alias} (${++settled} of ${toCreate.length}): it will fetch for itself`);
+          },
         ),
       ),
     );
