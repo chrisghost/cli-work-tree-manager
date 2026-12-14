@@ -294,7 +294,7 @@ test('a Jira issue on Start starts a session with a first prompt, opened on its 
   await expect(page).toHaveURL(/#\/jira$/);
   const jira = page.getByRole('region', { name: 'Jira issues assigned to you' });
   await jira.getByRole('button', { name: 'Start', exact: true }).first().click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.locator('.wd-new-session-form');
   const prompt = dialog.locator('textarea');
   await expect(prompt).toHaveValue(/^Work on [A-Z]+-\d+: /);
   // A pick that names its branch fills the field (the suggestion is only an empty field's placeholder).
@@ -428,7 +428,7 @@ test('keyboard: ? lists the shortcuts, c opens New worktree, and an open session
   await expect(page.locator('.wd-new-session-form')).toBeHidden();
   await page.locator('.wd-dash-rail-item-draft').click();
   await expect(page.getByPlaceholder('Add CSV export to the invoices endpoint')).toHaveValue('keep this text');
-  await page.getByRole('button', { name: 'Discard' }).click();
+  await page.locator('.wd-new-session-form').getByRole('button', { name: 'Discard' }).click();
   await expect(page.locator('.wd-dash-rail-item-draft')).toHaveCount(0);
 
   await page.locator('.wd-dash-rail-item', { hasText: 'feat/tax-report' }).click();
