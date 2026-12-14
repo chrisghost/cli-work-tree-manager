@@ -14,7 +14,7 @@ const { RepoSettings } = await import('../../src/web/src/components/Dashboard/Re
 const { defaultText, parseList, settingSections, shownValue } = await import('../../src/web/src/state/settings-view.js');
 const { settingAt } = await import('../../src/core/settings/settings-schema.js');
 const { parseHash, toHash } = await import('../../src/web/src/state/dashboard-route.js');
-const { shortcutGroups } = await import('../../src/web/src/state/shortcuts.js');
+const { commandById } = await import('../../src/core/settings/keymap.js');
 
 /** The Settings page (#/settings) and a repo's settings (#/repos/<alias>). */
 
@@ -41,7 +41,7 @@ describe('reading settings for the screen (pure)', () => {
     expect(settingSections('idle').map((s) => [s.section, s.fields.map((f) => f.path)])).toEqual([
       ['Agents & terminals', ['sleepIdleAfterMinutes']],
     ]);
-    expect(settingSections('').length).toBe(8);
+    expect(settingSections('').length).toBe(9);
   });
 
   it('#/settings and #/repos/<alias> are pages of their own; g , opens Settings', () => {
@@ -50,11 +50,7 @@ describe('reading settings for the screen (pure)', () => {
     expect(parseHash('#/repos')).toMatchObject({ tab: 'repos' });
     expect(parseHash('#/repos').repo).toBeUndefined();
     expect(toHash(parseHash('#/repos/a.b'))).toBe('#/repos/a.b');
-    expect(
-      shortcutGroups()
-        .flatMap((g) => g.rows)
-        .some((r) => r.keys === 'g ,' && r.label === 'Settings'),
-    ).toBe(true);
+    expect(commandById('go.settings')).toMatchObject({ title: 'Go to Settings', leader: ['KeyG Comma'] });
   });
 });
 
@@ -97,9 +93,11 @@ describe('the Settings page', () => {
       'Theme',
       'Pull requests',
       'Reviews',
+      'Plans',
       'Issues',
       'Time',
       'Archive & usage',
+      'Keyboard',
     ]);
     expect(host.textContent).toContain('/home/me/.work/config.json');
     const fixCi = host.querySelector<HTMLInputElement>('#setting-prWatch\\.fixCi')!;
@@ -151,8 +149,12 @@ describe("a repo's settings", () => {
     host: 'GitHub',
     requiredChecks: null,
     devCommand: null,
+    setupScript: null,
+    archiveScript: null,
     reviews: null,
     reviewFocus: null,
+    planMode: null,
+    planPaths: null,
     color: null,
     ...over,
   });

@@ -73,7 +73,7 @@ export const SETTING_PATTERNS = {
 } as const;
 
 export type SettingSection =
-  'General' | 'Agents & terminals' | 'Theme' | 'Pull requests' | 'Reviews' | 'Issues' | 'Time' | 'Archive & usage';
+  'General' | 'Agents & terminals' | 'Theme' | 'Pull requests' | 'Reviews' | 'Plans' | 'Issues' | 'Time' | 'Archive & usage';
 
 export const SETTING_SECTIONS: readonly SettingSection[] = [
   'General',
@@ -81,6 +81,7 @@ export const SETTING_SECTIONS: readonly SettingSection[] = [
   'Theme',
   'Pull requests',
   'Reviews',
+  'Plans',
   'Issues',
   'Time',
   'Archive & usage',
@@ -455,6 +456,30 @@ export const SETTINGS: readonly SettingField[] = [
     kind: { type: 'number', min: 1, max: 1_000_000 },
     default: 3000,
   },
+  // ---- Plans
+  {
+    path: 'plan.mode',
+    section: 'Plans',
+    label: 'Plan before building',
+    help: "A session's agent must get its plan approved in the Plan tab before it may edit files. A repo's own setting and a session's own choice override this.",
+    kind: {
+      type: 'choice',
+      options: [
+        { value: 'off', label: 'Off' },
+        { value: 'data-model', label: 'When the data model is touched' },
+        { value: 'always', label: 'Always' },
+      ],
+    },
+    default: 'off',
+    when: "at a session's next start of work (a running one keeps its mode until you change it in its Plan tab)",
+  },
+  bool(
+    'plan.critic',
+    'Plans',
+    'A second agent reads each plan first',
+    'Its doubts appear as comments on the plan before you read it; it only reads.',
+    true,
+  ),
   // ---- Issues
   {
     path: 'issues.rules',
@@ -649,7 +674,7 @@ export const SETTINGS: readonly SettingField[] = [
 
 /** What the Settings page says isn't on it (edit config.json for those: `work config edit`). */
 export const SETTINGS_ELSEWHERE =
-  'Repos and groups are on the Repos page, Claude accounts on Accounts, which PRs are reviewed on Reviews. Saved prompts, status hooks, the agent’s flags, the port range, git hosts, the terminal’s own colours over its theme (terminal.colors) and the Time tab’s hints, holidays and vacation are in config.json: work config edit opens it.';
+  'Repos and groups are on the Repos page, Claude accounts on Accounts, which PRs are reviewed on Reviews. Saved prompts, status hooks, the agent’s flags, the port range, git hosts, the terminal’s own colours over its theme (terminal.colors), the keyboard (keys: also Settings → Keyboard) and the Time tab’s hints, holidays and vacation are in config.json: work config edit opens it.';
 
 export const settingAt = (path: string): SettingField | undefined => SETTINGS.find((f) => f.path === path);
 
@@ -747,16 +772,31 @@ export function setValueAt(obj: Record<string, unknown>, path: string, value: un
 
 export type ReviewMode = 'all' | 'asked' | 'off';
 
+/** The modes of plan review, strictest last; `plan.mode` and a repo's `planMode` are one of them. */
+export const PLAN_MODES: readonly PlanMode[] = ['off', 'data-model', 'always'];
+
+/** A repo's extra data-model patterns: how many, how long. */
+export const PLAN_PATHS_MAX = 30;
+export const PLAN_PATH_MAX_CHARS = 200;
+
 /** A repo's settings, as the Repos page's Settings panel shows and changes them. */
 export interface RepoSettingsValues {
   /** The checks that count where its host requires none (`prWatch.requiredChecks[alias]`); null: every check counts. */
   requiredChecks: string[] | null;
   /** What Start dev server runs (`devCommands[alias]`); null: none. */
   devCommand: string | null;
+  /** What work runs in each worktree it newly makes for it, after copyFiles (`setupScripts[alias]`); null: none. */
+  setupScript: string | null;
+  /** What work runs in a worktree of it before removing it (`archiveScripts[alias]`); null: none. */
+  archiveScript: string | null;
   /** Its PRs reviewed in the background (`reviews.projects[alias]`); null: as its group says, else asked. */
   reviews: ReviewMode | null;
   /** What reviews of it pay attention to, besides every review's list (`reviews.focusFor[alias]`); null: nothing more. */
   reviewFocus: string[] | null;
+  /** Whether its sessions must plan before they edit (`plan.modes[alias]`); null: the global `plan.mode`. */
+  planMode: PlanMode | null;
+  /** Extra data-model path patterns, globs (`plan.paths[alias]`); null: only the built-in ones. */
+  planPaths: string[] | null;
   /** Its sessions' colour unless one has its own (`colors[alias]`); null: none. */
   color: RailColor | null;
 }
@@ -767,10 +807,16 @@ export type RepoSettingKey = keyof RepoSettingsValues;
 export const REPO_SETTING_PATH: Record<RepoSettingKey, string> = {
   requiredChecks: 'prWatch.requiredChecks',
   devCommand: 'devCommands',
+  setupScript: 'setupScripts',
+  archiveScript: 'archiveScripts',
   reviews: 'reviews.projects',
   reviewFocus: 'reviews.focusFor',
+  planMode: 'plan.modes',
+  planPaths: 'plan.paths',
   color: 'colors',
 };
+
+const isPlanMode = (v: unknown): v is PlanMode => typeof v === 'string' && (PLAN_MODES as readonly string[]).includes(v);
 
 /** A repo setting's value to write, checked; `null`: take it out. Pure. */
 export function checkRepoSetting(key: RepoSettingKey, raw: unknown): { ok: true; value: unknown } | { ok: false; error: string } {
@@ -780,7 +826,23 @@ export function checkRepoSetting(key: RepoSettingKey, raw: unknown): { ok: true;
     if (!r.ok) return r;
     return (r.value as string[]).length ? r : { ok: true, value: null };
   }
-  if (key === 'devCommand') return checkSetting({ ...SETTINGS[0], kind: { type: 'text' } }, raw);
+  if (key === 'planPaths') {
+    if (!Array.isArray(raw)) return { ok: false, error: 'a list' };
+    const items: string[] = [];
+    for (const x of raw) {
+      if (typeof x !== 'string') return { ok: false, error: 'a list of patterns' };
+      const t = x.trim();
+      if (!t) return { ok: false, error: 'a pattern can’t be empty' };
+      if (t.length > PLAN_PATH_MAX_CHARS)
+        return { ok: false, error: `“${t.slice(0, 30)}…” is longer than ${PLAN_PATH_MAX_CHARS} characters` };
+      if (!items.includes(t)) items.push(t);
+    }
+    if (items.length > PLAN_PATHS_MAX) return { ok: false, error: `at most ${PLAN_PATHS_MAX} patterns` };
+    return items.length ? { ok: true, value: items } : { ok: true, value: null };
+  }
+  if (key === 'planMode') return isPlanMode(raw) ? { ok: true, value: raw } : { ok: false, error: PLAN_MODES.join(', ') };
+  if (key === 'devCommand' || key === 'setupScript' || key === 'archiveScript')
+    return checkSetting({ ...SETTINGS[0], kind: { type: 'text' } }, raw);
   if (key === 'color') return isRailColor(raw) ? { ok: true, value: raw } : { ok: false, error: RAIL_COLORS.join(', ') };
   return raw === 'all' || raw === 'asked' || raw === 'off' ? { ok: true, value: raw } : { ok: false, error: 'all, asked or off' };
 }
@@ -793,16 +855,28 @@ export function repoSettingsOf(raw: unknown, alias: string): RepoSettingsValues 
   };
   const checks = map(REPO_SETTING_PATH.requiredChecks)[alias];
   const dev = map(REPO_SETTING_PATH.devCommand)[alias];
+  const setup = map(REPO_SETTING_PATH.setupScript)[alias];
+  const archive = map(REPO_SETTING_PATH.archiveScript)[alias];
   const review = map(REPO_SETTING_PATH.reviews)[alias];
   const focus = map(REPO_SETTING_PATH.reviewFocus)[alias];
+  const planMode = map(REPO_SETTING_PATH.planMode)[alias];
+  const planPaths = map(REPO_SETTING_PATH.planPaths)[alias];
   const color = map(REPO_SETTING_PATH.color)[alias];
   return {
     requiredChecks: Array.isArray(checks) ? checks.filter((c): c is string => typeof c === 'string') : null,
     devCommand: typeof dev === 'string' && dev ? dev : null,
+    setupScript: typeof setup === 'string' && setup ? setup : null,
+    archiveScript: typeof archive === 'string' && archive ? archive : null,
     reviews: review === 'all' || review === 'asked' || review === 'off' ? review : null,
     reviewFocus:
       Array.isArray(focus) && focus.some((c) => typeof c === 'string') ? focus.filter((c): c is string => typeof c === 'string') : null,
+    planMode: isPlanMode(planMode) ? planMode : null,
+    planPaths:
+      Array.isArray(planPaths) && planPaths.some((c) => typeof c === 'string')
+        ? planPaths.filter((c): c is string => typeof c === 'string')
+        : null,
     color: isRailColor(color) ? color : null,
   };
 }
 import { isRailColor, RAIL_COLORS, type RailColor } from '../rail/rail-layout.js';
+import type { PlanMode } from '../plan/plan-types.js';

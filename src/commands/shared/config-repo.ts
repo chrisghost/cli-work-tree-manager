@@ -14,7 +14,7 @@ import type { RepoSettingsWire } from '../../core/api-types.js';
  */
 
 const KEYS = Object.keys(REPO_SETTING_PATH) as RepoSettingKey[];
-const LISTS: readonly RepoSettingKey[] = ['requiredChecks', 'reviewFocus'];
+const LISTS: readonly RepoSettingKey[] = ['requiredChecks', 'reviewFocus', 'planPaths'];
 
 function fail(message: string): void {
   console.error(chalk.red(message));
@@ -47,9 +47,13 @@ function show(s: RepoSettingsWire): void {
   const list = (v: string[] | null) => (v?.length ? v.join(' · ') : chalk.gray('(none)'));
   console.log(`${chalk.bold(s.alias)}  ${s.path}${s.origin ? chalk.gray(`  ${s.origin}`) : ''}${s.host ? chalk.gray(` (${s.host})`) : ''}`);
   console.log(`  devCommand      ${s.devCommand ?? chalk.gray('(none)')}`);
+  console.log(`  setupScript     ${s.setupScript ?? chalk.gray('(none)')}`);
+  console.log(`  archiveScript   ${s.archiveScript ?? chalk.gray('(none)')}`);
   console.log(`  requiredChecks  ${s.requiredChecks ? list(s.requiredChecks) : chalk.gray('(every check counts)')}`);
   console.log(`  reviews         ${s.reviews ?? chalk.gray('(as its group says, else asked)')}`);
   console.log(`  reviewFocus     ${list(s.reviewFocus)}`);
+  console.log(`  planMode        ${s.planMode ?? chalk.gray('(the global setting)')}`);
+  console.log(`  planPaths       ${list(s.planPaths)}`);
   console.log(`  color           ${s.color ?? chalk.gray('(none)')}`);
 }
 

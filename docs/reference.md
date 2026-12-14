@@ -52,6 +52,7 @@ The lookup page. For what things do, see [features.md](features.md).
 | `⇧Y` | Copy the agent's last reply | `⇧Del` | Delete |
 | `F2` | Rename | `Alt+↑` / `↓` | Move it up / down the list |
 | `⌘'` / `Ctrl+'` | Dictate into its terminal | `Ctrl+T` | Search its code (in the app; in a browser, the Code tab's button) |
+| `7` | Plan (its plan, to review and approve) | | |
 
 ### In a diff, and in a review
 
@@ -113,6 +114,11 @@ work todo                             # the Tasks list
 work review session [prepare|send]    # the review of this session's changes; send its notes to the agent
 work review list | show <repo> <n>    # pull requests prepared as reviews
 work review submit <repo> <n>         # prints what would be posted; posts only with --yes <token>
+work plan submit <file>               # for the agent: hand in a plan (JSON) for you to review in the Plan tab
+work plan status | reply | schema     # the agent reads your comments, answers a thread, prints the format
+work plan export [--format md|json]   # the plan with a Mermaid diagram of its data model, for the PR description
+work plan mode <off|always|data-model|default>   # yours: this session's plan mode
+work plan approve | request-changes   # yours, through work web: refused from an agent's shell
 work pr comments | reply | post       # a PR's conversation; draft replies; post them
 work ci fix                           # hand the failing checks to the session's agent
 work ship                             # what Ship would do; --push, --open-pr, --merge do it
@@ -140,6 +146,7 @@ work cleanup [--apply <id>… --action archive|delete|forget]   # what can go, a
 work run --all npm test               # a command in every worktree
 work broadcast --all "rebase onto main"   # a prompt to every live session
 work dev start | stop                 # a session's dev server
+work script [--log|--run|--stop]      # a session's setup script: state, output, run again, stop
 work account list | add | default | switch | login   # Claude logins
 work time | timesheet show | month | post            # work time; the Time tab's days
 work move export <dir> | import <dir>                # to another computer
@@ -166,6 +173,8 @@ Most are on the **Settings** page (`g ,`), where every setting shows its default
   "editor": "code",
   "theme": "tokyo-night",
   "devCommands": { "web": "npm run dev -- --port $PORT" },
+  "setupScripts": { "web": "npm ci" },
+  "archiveScripts": { "web": "docker compose down" },
   "statusHooks": [{ "on": "needs_input", "command": "afplay /System/Library/Sounds/Glass.aiff" }]
 }
 ```
@@ -178,11 +187,13 @@ Most are on the **Settings** page (`g ,`), where every setting shows its default
 | `editor` | What **Open in editor** runs (`code`, `cursor`, `idea`, `subl`…; default `code`). |
 | `theme`, `terminal` | The app's theme (`system`, `light`, `dark`, `midnight`, `dracula`, `tokyo-night`, `kanagawa`); the terminal's theme, font, size and line height. |
 | `devCommands` | Each repo's dev-server command; `$PORT` is the worktree's own port. |
+| `setupScripts`, `archiveScripts` | Each repo's setup command, run in every new worktree after `copyFiles` (the agent starts when it ends; each repo's script stopped after 15 minutes), and its archive command, run before work removes a worktree (each repo's script is stopped after 2 minutes, once per removal and only when the worktree is removed; a failure, timeout or error is a warning and the archive goes on). Only your config can set them. A script gets `WORK_ROOT` (the repo's own checkout), `WORK_WORKTREE`, `WORK_SESSION_ID`, `WORK_BRANCH`, `WORK_REPO`, `PORT` and `WORK_PORT` in its environment. |
 | `statusHooks` | *File only.* Your command on `needs_input` / `idle`, with `WORK_SESSION` and `WORK_STATUS` set. |
 | `notifications` | `true` for a desktop notification when no dashboard can notify you. |
 | `prompts` | *File only.* Your own saved prompts for **Send a prompt** (replacing the defaults; each can be limited to some repos). |
 | `prWatch` | Pull requests: `trustedBots` (whose review comments reach the agent), `wakeClaude` (start a stopped agent for a PR note), `fixConflicts: false` (don't ask the agent to resolve merge conflicts). |
 | `reviews` | Reviews: which pull requests are listed or prepared by themselves, how many a day, and `focus` (what reviews pay attention to). |
+| `plan` | Plan before building: `mode` (`off`, `data-model` or `always`; default `off`), `critic` (a second agent reads each plan first; default on), and per repo `modes` and `paths` (extra globs for what counts as the data model). Settings → Plans and a repo's Settings panel; `work config repo <alias> --set planMode=always`. |
 | `sleepIdleAfterMinutes` | When an idle agent with nobody at its terminal is stopped to free memory (default 10, at least 5; 0 = never). Never one that is working, waiting on you, or has a background command, sub-agent or dev server running. |
 | `time` | The Time tab: hours a day, tickets for gaps and days off, Tempo and Outlook settings. |
 | `aiCommand`, `aiCommandFlags` | The agent new sessions run (default Claude Code); its flags are *file only*. |

@@ -42,7 +42,7 @@ interface Props {
   active?: boolean;
   /** Called with the new session id on successful create; `started` when
    *  Claude was started with the prompt (open its terminal). */
-  onCreated: (sessionId: string, result?: { started?: 'started' | 'queued'; warnings?: string[] }) => void;
+  onCreated: (sessionId: string, result?: { started?: 'started' | 'queued' | 'after-setup'; warnings?: string[] }) => void;
   onClose: () => void;
   /** The Repos page, for a project that isn't in the list yet. */
   onManageRepos?: () => void;
@@ -284,8 +284,10 @@ export function NewWorktreeModal({
     fetchProjects().then(
       (p) => {
         setProjects(p);
-        // Default target to the first project if nothing prefilled.
-        if (p.singles[0]) setTarget((t) => t || p.singles[0].name);
+        // Nothing prefilled: the project is yours to pick (the first in the list was a guess you typed past),
+        // unless there is only one.
+        const only = p.singles.length + p.groups.length === 1 ? (p.singles[0] ?? p.groups[0]) : undefined;
+        if (only) setTarget((t) => t || only.name);
       },
       () => setProjects({ singles: [], groups: [] }),
     );
@@ -298,7 +300,7 @@ export function NewWorktreeModal({
   // and would focus a stale ref or nothing when fetchProjects was slow.)
   useEffect(() => {
     if (!projects) return;
-    // A project already there (prefilled, or the first by default): what to do is what's left to say.
+    // A project already there (prefilled, or the only one): what to do is what's left to say; else the project first.
     (target && promptRef.current ? promptRef.current : firstFocusRef.current)?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the projects have come
   }, [projects]);
@@ -395,7 +397,11 @@ export function NewWorktreeModal({
           <ProjectPicker
             projects={targetOptions}
             value={target}
-            onChange={setTarget}
+            onChange={(name) => {
+              setTarget(name);
+              // Picked: on to what to do.
+              promptRef.current?.focus();
+            }}
             disabled={submitting || prLooking}
             inputRef={(el) => {
               if (!initial?.target) firstFocusRef.current = el;

@@ -51,12 +51,15 @@ function violations(pred: (f: SourceFile, spec: string) => boolean): string[] {
 /** Core modules the browser SPA may import (bundled for the browser: shared wire types and pure logic). */
 const SPA_SHARED = new Set([
   'src/core/sessions/account-names.js', // pure: an account name's rules (the Add account form)
+  'src/core/sessions/account-identity.js', // pure: who an account is logged in as — the login word, the same-login rule
   'src/core/comments/comment-types.js',
   'src/core/status/attention.js',
   'src/core/api-types.js',
+  'src/core/plan/plan-types.js', // types only, import-free: a session's plan on the wire (the Plan tab)
   'src/core/diff/diff-parse.js',
   'src/core/sessions/saved-prompts.js',
   'src/core/settings/terminal-style.js', // pure, import-free: the terminal's themes and fonts
+  'src/core/settings/keymap.js', // pure, import-free: the commands and their keys
   'src/core/settings/app-theme.js', // pure, import-free: the app's themes and the terminal palette each maps to
   'src/core/sessions/process-view.js', // pure: a session's processes in words (sizes, ages)
   'src/core/sessions/branch-view.js', // pure: a session's branches in words (Ship's dialog)
@@ -86,6 +89,7 @@ const SPA_SHARED = new Set([
   'src/core/pty/resume.js', // pure: where a client stands in a PTY's output, the resume parameter (a dropped tab reconnects in place)
   'src/core/pty/terminal-replies.js', // pure, import-free: what a terminal sends on its own (a resumed tab answers no query in what it missed)
   'src/core/pty/sync-output.js', // pure, import-free: synchronized output's mode (the Terminal tab keeps the view through a repaint in one)
+  'src/core/pty/start-refused.js', // pure, import-free: why a start is refused (the Terminal tab waits on the setting-up refusal)
   'src/core/worktree/repo-rules.js',
   'src/core/worktree/terminal-path-refs.js', // pure, import-free: path-looking pieces of terminal text (the terminal's links)
   'src/core/pr/pr-stage.js',

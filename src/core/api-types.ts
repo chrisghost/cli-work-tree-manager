@@ -1,5 +1,8 @@
+import type { AccountIdentity } from './sessions/account-identity.js';
 import type { AttentionLike } from './status/attention.js';
+import type { SessionPlanWire } from './plan/plan-types.js';
 import type { AgentUsage, UsageAccount } from './usage/usage.js';
+import type { KeysConfig } from './settings/keymap.js';
 
 /**
  * Wire types shared by the server (core) and the browser SPA — ONE
@@ -704,6 +707,9 @@ export interface SessionWire {
   replyDrafts?: number;
   /** Its own review (its Review tab, local-review.ts): being prepared, ready or failed; `seen` once you looked. Absent: none. */
   localReview?: SessionLocalReviewWire;
+  /** Its plan (its Plan tab, plan-wire.ts `sessionPlanWire`): to review, changes asked or approved; `seen` once you
+   *  looked. Absent: none, or archived. */
+  plan?: SessionPlanWire;
   /** Where its pull request stands (pr-stage.ts, the PR watch's last check); `seen` once you
    *  opened the session at this stage. Absent with no PR or before the first check. */
   prStage?: PrStageWire;
@@ -1114,6 +1120,8 @@ export interface ShipResponse {
   results: ShipResult[];
   archived?: boolean;
   allDone?: boolean;
+  /** What the archive that followed a merge warned about (an archive script that failed or timed out). */
+  warnings?: string[];
 }
 
 /** POST /api/sessions/:id/revert — undo an uncommitted file, or the lines
@@ -1147,7 +1155,7 @@ export interface PresenceReport {
 /** SSE `notify` — a session wants the user and nobody is looking at it. */
 export interface NotifyEvent {
   sessionId: string;
-  kind: 'idle' | 'needs_input' | 'unblocked' | 'pr' | 'review';
+  kind: 'idle' | 'needs_input' | 'unblocked' | 'pr' | 'review' | 'plan';
   title: string;
   body?: string;
 }
@@ -1171,6 +1179,24 @@ export interface DevServerState {
   repo: string | null;
   /** Started from the dashboard and still alive. */
   running: { pid: number; startedAt: string } | null;
+}
+
+/** GET /api/sessions/:id/setup — the session's setup script run (core/worktree/repo-scripts.ts). */
+export interface SetupStateWire {
+  /** Some repo of the session has a setup script. */
+  configured: boolean;
+  /** The run as recorded (a `running` one whose process went away reads `failed`, interrupted), or null. */
+  run: {
+    state: 'running' | 'done' | 'failed';
+    pid?: number;
+    startedAt: string;
+    endedAt?: string;
+    interrupted?: boolean;
+    stopped?: boolean;
+    repos: Array<{ alias: string; command: string; exitCode: number | null; timedOut?: boolean; seconds?: number }>;
+    /** An agent start waits on this run (its text is not sent). */
+    waiting: boolean;
+  } | null;
 }
 
 /** GET /api/sessions/:id/ci — what GitHub says about the session's PRs. */
@@ -1621,6 +1647,8 @@ export interface AccountWire {
   isDefault: boolean;
   /** Logged in; null: unknown (the keychain on macOS). */
   loggedIn: boolean | null;
+  /** Who it is logged in as (email, organisation), when the agent's files say; absent: not known, or an older server. */
+  identity?: AccountIdentity;
   /** The live sessions on it ("target · branch"); absent from an older server. */
   liveSessions?: string[];
   /** The archived sessions on it (their Restore would need it); absent from an older server. */
@@ -2057,6 +2085,11 @@ export interface SettingsWire {
   ownStatusLine?: boolean;
   /** config.json's `terminal.colors`, written by hand: the terminal's own colours over its theme — only the ones that fit. */
   terminalColors?: Record<string, string>;
+  /** config.json's `keys`, as checked (keymap.ts `checkKeys`): the leader, key labels, the bindings that differ from
+   *  the defaults. Absent: nothing written. */
+  keys?: KeysConfig;
+  /** What of the written `keys` was dropped, and why (Settings → Keyboard shows it). */
+  keysDropped?: string[];
   /** Where config.json is, for what isn't on the page. */
   configPath: string;
 }
@@ -2070,9 +2103,17 @@ export interface RepoSettingsWire {
   host: string | null;
   requiredChecks: string[] | null;
   devCommand: string | null;
+  /** Run in each worktree newly made for it, after copyFiles (`setupScripts[alias]`); null: none. */
+  setupScript: string | null;
+  /** Run in a worktree of it before it is removed (`archiveScripts[alias]`); null: none. */
+  archiveScript: string | null;
   reviews: 'all' | 'asked' | 'off' | null;
   /** What reviews of this repo pay attention to, besides what every review does (`reviews.focusFor[alias]`); null: nothing more. */
   reviewFocus: string[] | null;
+  /** Whether its sessions must plan before they edit (`plan.modes[alias]`); null: the global setting (`plan.mode`). */
+  planMode: import('./plan/plan-types.js').PlanMode | null;
+  /** Extra data-model path patterns besides the built-in ones (`plan.paths[alias]`); null: none. */
+  planPaths: string[] | null;
   /** Its sessions' colour unless one has its own (`colors[alias]`); null: none. */
   color: import('./rail/rail-layout.js').RailColor | null;
 }
@@ -2113,6 +2154,18 @@ export interface SessionLocalReviewWire {
   /** "Review ready: Fix first · 3 stories · 7 notes", "Review couldn't be prepared: …", "Preparing its review…". */
   line: string;
 }
+
+/** A session's plan (core/plan/plan-types.ts, type-only): its row's line, and what GET /api/sessions/:id/plan gives. */
+export type {
+  SessionPlanWire,
+  PlanWire,
+  PlanThreadWire,
+  PlanMessageWire,
+  PlanElementWire,
+  PlanSize,
+  PlanResult,
+  PlanResultFile,
+} from './plan/plan-types.js';
 
 /** GET /api/sessions/:id/show: the file a session shows beside its terminal (core/sessions/shown-file.ts), or none. */
 export interface SessionShownWire {

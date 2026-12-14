@@ -1,7 +1,7 @@
 import { lastSkillsRefresh, noteSkillsRefresh, skillsDue, skillsKey } from '../core/agents/skills-refresh.js';
 import { agentOf } from '../core/agents/index.js';
 import { createStartupQuestions } from '../core/status/startup-question.js';
-import type { SessionLocalReviewWire } from '../core/api-types.js';
+import type { SessionLocalReviewWire, SessionPlanWire } from '../core/api-types.js';
 import fs from 'node:fs';
 import { mountSessionControlRoutes } from './routes/session-control-routes.js';
 import { defaultRunner } from '../core/pr/ship.js';
@@ -19,20 +19,24 @@ import { askCatchUp, catchUpFacts } from '../core/conversations/catch-up-deps.js
 import { catchUp } from '../core/conversations/catch-up.js';
 import { mountForkRoutes } from './routes/fork-routes.js';
 import { mountSessionRepoRoutes, scopeReleaser } from './routes/session-repo-routes.js';
-import { noteThroughComments } from './session-note.js';
+import { noteThroughComments, noteThroughCommentsDelivered } from './session-note.js';
 import { addRepoInChild } from '../core/worktree/add-repo-child.js';
 import { defaultForkDeps } from '../core/sessions/fork-deps.js';
 import { createInChild, keyedQueue, oneAtATime, type CreateWorktree, runWorkChild, childText } from '../core/worktree/setup-child.js';
+import { interruptedSetups, onSetupEnded, stopSetup } from '../core/worktree/repo-scripts.js';
+import { startAgentsAfterSetup } from '../core/sessions/session-start.js';
 import { removeWorktreeInChild } from '../core/worktree/remove-child.js';
 import { allSnoozes } from '../core/rail/snooze-store.js';
 import { sessionsWithNotes } from '../core/rail/session-notes.js';
 import { mountNoteRoutes } from './routes/note-routes.js';
 import { mountSessionProcessRoutes } from './routes/session-process-routes.js';
 import { mountSessionReviewRoutes } from './routes/session-review-routes.js';
+import { changedFiles } from '../core/plan/plan-result.js';
+import { failInterruptedCritics, mountSessionPlanRoutes } from './routes/session-plan-routes.js';
 import { mountSessionShowRoutes } from './routes/session-show-routes.js';
 import { localSignature, prepareLocalReview } from '../core/review/local-review.js';
 import { dropLocalReview, readLocalReview, saveLocalReview } from '../core/review/local-review-store.js';
-import { LOCAL_TREE_TIMEOUT_MS, localTreeRun } from '../core/review/local-review-tree.js';
+import { LOCAL_TREE_TIMEOUT_MS, localTreeRun, SEVERAL_REPOS_LINE } from '../core/review/local-review-tree.js';
 import { reviewFocus } from '../core/review/review-focus.js';
 import { internalReadOnly, runInternal, runInternalReadOnly } from '../core/diff/checkpoint-summary.js';
 import { rulesWith } from '../core/review/change-kinds.js';
@@ -117,10 +121,11 @@ import { startReviewSweeps } from '../core/review/review-keeper.js';
 import { tidyLeftOverSubmits } from '../core/review/review-submit-flow.js';
 import { compressQuietCopies, syncConversation, syncConversations } from '../core/conversations/conversation-store.js';
 import { draftCounts } from '../core/pr/pr-replies.js';
-import { bestEffort } from '../core/platform/best-effort.js';
+import { bestEffort, swallow } from '../core/platform/best-effort.js';
 import { sessionHistoryWire } from '../core/diff/session-history-wire.js';
 import { mountRevertRoutes } from './routes/revert-routes.js';
 import { mountDevRoutes } from './routes/dev-routes.js';
+import { mountScriptRoutes } from './routes/script-routes.js';
 import { mountCiRoutes } from './routes/ci-routes.js';
 import { sweepOldDiffArtifacts } from '../core/diff/diffs-sweep.js';
 import { sweepPastedImages } from '../core/sessions/pasted-images.js';
@@ -220,6 +225,10 @@ const startupQuestions = createStartupQuestions({
 
 /** Where a session's own review stands, for its row: the review routes' (mounted after the sessions list is first built). */
 let localReviewRow: (sessionId: string) => SessionLocalReviewWire | null = () => null;
+/** Where a session's plan stands, for its row: the plan routes' (mounted after the sessions list is first built). */
+let planRow: (sessionId: string) => SessionPlanWire | null = () => null;
+/** How long the plan's critic may read in the session's folder before it is given up. */
+const PLAN_CRITIC_TIMEOUT_MS = 240_000;
 
 function computeSessionDiff(s: WorktreeSession, base: DiffBase): SessionDiffResult {
   const resolved = s.paths.map((p) => resolveRepoDiff(p, base, s.baseBranches?.[p] ?? s.baseBranch));
@@ -466,6 +475,8 @@ export async function startWebServer(opts: WebServerOptions = {}): Promise<WebSe
                 claudesFor,
                 // Its own review: being prepared, or finished and waiting for you (the Inbox, its Review tab's mark).
                 localReviewFor: (id) => localReviewRow(id),
+                // Its plan: to review, changes asked or approved (the Inbox, its Plan tab's mark).
+                planFor: (id) => planRow(id),
                 liveKnown: !!table && table.size > 0,
                 snoozeFor: (id) => snoozes.get(id) ?? null,
                 behindFor: (id, s, lastActivity) =>
@@ -590,6 +601,9 @@ export async function startWebServer(opts: WebServerOptions = {}): Promise<WebSe
 
   // Per-worktree dev server + preview on its $PORT.
   mountDevRoutes(app, { broadcast });
+
+  // A session's setup script: its run, log, Run again and Stop.
+  mountScriptRoutes(app, { broadcast });
 
   // PR watch: CI state for the header strip; auto-archive once merged and
   // tell a session's Claude when its CI fails. Polls gh, so full mode only.
@@ -1103,6 +1117,14 @@ export async function startWebServer(opts: WebServerOptions = {}): Promise<WebSe
     }),
   });
 
+  // An agent whose first prompt waited on its worktree's setup script starts when the script ends, here (repo-scripts.ts,
+  // session-start.ts). Set before the sweep of interrupted runs below: a pending start leaves its row only in a process
+  // that has a starter.
+  const offSetupStarts = startAgentsAfterSetup(() => broadcast('sessions-changed', { ts: Date.now() }));
+  // Every setup run's end — by itself, timed out, stopped or cancelled, whoever started it (New worktree, Add a repo,
+  // Run again) — is told to every view: the chip, and a Terminal tab waiting on it.
+  const offSetupEnded = onSetupEnded((id) => broadcast('setup-changed', { sessionId: id }));
+
   // Worktree mutations (create/remove/sync/rebase/open-editor). Each
   // emits sessions-changed so the sidebar refreshes.
   mountWorktreeRoutes(app, { broadcast, create: makeWorktree, releaseScope: (paths) => void scopeApi?.releaseSessionScope(paths, true) });
@@ -1225,6 +1247,37 @@ export async function startWebServer(opts: WebServerOptions = {}): Promise<WebSe
     tell: noteThroughComments(app),
     broadcast,
   }).row;
+  // A session's plan before it builds (core/plan/): read and answered in its Plan tab. Its critic is the read-only run
+  // the session's own review uses, in the session's folder, in the same lane.
+  const plans = mountSessionPlanRoutes(app, {
+    broadcast,
+    tell: noteThroughCommentsDelivered(app),
+    notify: (event, name) => (statusNotify ? statusNotify.notify(event, name) : broadcast('notify', event)),
+    config: loadConfig,
+    changes: (s) => changedFiles(computeSessionDiff(s, 'branch').repos),
+    criticAvailable: () => !!internalReadOnly()?.localLines,
+    critic: async (s, prompt) => {
+      const tree = await localTreeRun(
+        s.paths,
+        s.paths.map((p) => path.basename(p)),
+        {
+          readOnly: internalReadOnly,
+          run: (text, cwd, deny) => runInternalReadOnly(text, cwd, PLAN_CRITIC_TIMEOUT_MS, { lane: 'localReviews', deny }),
+          exists: (dir) => fs.existsSync(dir),
+        },
+      );
+      if ('why' in tree) return { unavailable: `It can't read the session's folder: ${tree.why}.` };
+      const answer = await tree.ask(tree.lines.includes(SEVERAL_REPOS_LINE) ? `${SEVERAL_REPOS_LINE}\n\n${prompt}` : prompt);
+      return answer === null ? { error: 'It gave no answer: it failed, or ran past 4 minutes.' } : { answer };
+    },
+  });
+  planRow = plans.row;
+  // A critic the last work web was running when it stopped is said failed; a plan submitted while none ran is read
+  // now, a few at a time (the dev server leaves the real one's be).
+  if (!dev) {
+    bestEffort('marking interrupted plan critics failed', () => failInterruptedCritics());
+    void plans.startPendingCritics().catch(swallow('starting the plan critics a stopped work web missed'));
+  }
   mountSessionProcessRoutes(app, { list: () => listProcessUsage(), agentPid: ptyPid, kill: killTreeAsync });
   mountCodeRoutes(app);
   // Paths a session's terminal printed: which exist, and opening one (the editor, the file manager, a viewer).
@@ -1399,6 +1452,28 @@ export async function startWebServer(opts: WebServerOptions = {}): Promise<WebSe
   // Pick up PTYs that survived a previous `work web` in the PTY host so
   // their badges show immediately. Never spawns a host.
   void initPtyPool();
+  // Setup runs an earlier work process left (it stopped while one ran, or before it started the agent that waited):
+  // each still ours is stopped, the run marked failed, and the agent that waited on it started now with the note
+  // (stopSetup → the starter set above). Not the dev server: the real work web does it, and must not twice. Each run on
+  // its own: one that can't be settled is reported and the rest still are.
+  if (!dev) {
+    let left: Array<{ id: string }> = [];
+    try {
+      left = interruptedSetups();
+    } catch (err) {
+      report('warn', `[web] could not read the setup runs an earlier work left: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    for (const { id } of left) {
+      try {
+        stopSetup(id);
+      } catch (err) {
+        report(
+          'warn',
+          `[web] could not settle the setup run of ${id} an earlier work left: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+  }
   report('detail', `[web] dashboard at ${handle.url}`);
 
   return {
@@ -1408,6 +1483,8 @@ export async function startWebServer(opts: WebServerOptions = {}): Promise<WebSe
       clearInterval(revPoll);
       offArchived();
       offArchiving();
+      offSetupStarts();
+      offSetupEnded();
       if (blocksTimer) clearInterval(blocksTimer);
       if (leftoversTimer) clearInterval(leftoversTimer);
       if (leftoversFirst) clearTimeout(leftoversFirst);
