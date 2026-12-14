@@ -24,7 +24,7 @@ interface Props {
   /** Open New worktree; with a project when the rail's Project heading asked. */
   onNewWorktree: (project?: string) => void;
   /** The temporary sessions New worktree opened (ids), and how one is thrown away from the rail. */
-  drafts?: string[];
+  drafts?: { id: string; creating?: boolean }[];
   onDiscardDraft?: (id: string) => void;
   /** Badge on the Inbox tab. */
   inboxCount?: number;

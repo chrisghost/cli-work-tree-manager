@@ -217,6 +217,19 @@ export function DashboardApp({
   // while you look at other sessions, gone when Create has made the real one or when it is discarded.
   const [drafts, setDrafts] = useState<SessionDraft[]>([]);
   const draftCount = useRef(0);
+  // The drafts whose Create is under way: their rail row says "initializing…".
+  const [creating, setCreating] = useState<Set<string>>(new Set());
+  const setDraftCreating = useCallback(
+    (id: string, on: boolean) =>
+      setCreating((cur) => {
+        if (cur.has(id) === on) return cur;
+        const next = new Set(cur);
+        if (on) next.add(id);
+        else next.delete(id);
+        return next;
+      }),
+    [],
+  );
   type NewInitial = SessionDraft['initial'] | null;
 
   // Where the session view wants its terminal drawn (the deck follows it).
@@ -668,12 +681,13 @@ export function DashboardApp({
   const endDraft = useCallback(
     (id: string, then?: () => void) => {
       setDrafts((cur) => cur.filter((d) => d.id !== id));
+      setDraftCreating(id, false);
       if (routeRef.current.sessionId === id) {
         if (then) then();
         else navigate({ tab: routeRef.current.tab, sessionId: null, sessionSubTab: 'term' });
       }
     },
-    [navigate],
+    [navigate, setDraftCreating],
   );
 
   const onSessionDeleted = useCallback(
@@ -1050,7 +1064,7 @@ export function DashboardApp({
         onRailShownChange={onRailShownChange}
         onHome={goHome}
         onNewWorktree={(project) => openNew(project ? { target: project } : null)}
-        drafts={drafts.map((d) => d.id)}
+        drafts={drafts.map((d) => ({ id: d.id, creating: creating.has(d.id) }))}
         onDiscardDraft={(id) => endDraft(id)}
         inboxCount={inboxCount}
         reviewsCount={reviewsCount}
@@ -1089,6 +1103,7 @@ export function DashboardApp({
             <NewWorktreeModal
               page
               active={route.sessionId === d.id}
+              onSubmittingChange={(on) => setDraftCreating(d.id, on)}
               title="New session"
               initial={d.initial}
               onCreated={(id, result) => {

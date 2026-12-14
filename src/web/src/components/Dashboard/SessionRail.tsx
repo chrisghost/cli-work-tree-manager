@@ -42,6 +42,7 @@ import { moveSession } from '../../../../core/rail/session-order.js';
 import { keyLabel, useKeyCommand, useKeyCommands } from '../../state/keyboard.js';
 import { accountLabel, DEFAULT_ACCOUNT, hasAccounts, hasMultipleAccounts, identityOf, type KnownAccounts } from '../../state/accounts.js';
 import { snoozeLabel } from '../../../../core/rail/snooze.js';
+import { draftRowText } from '../../state/session-drafts.js';
 import { Badge, Button, Input, Menu, Segmented, type MenuItem } from '../../ui/index.js';
 
 interface Props {
@@ -55,7 +56,7 @@ interface Props {
   /** Open New worktree; with a project when asked from its heading (the Project view's +). */
   onNewWorktree: (project?: string) => void;
   /** Temporary sessions (New worktree, not created yet): a row each above the list, `onSelect` opens one, × discards it. */
-  drafts?: string[];
+  drafts?: { id: string; creating?: boolean }[];
   onDiscardDraft?: (id: string) => void;
   /** Open PRs for a session (from the PRs pane data); optional — rows just
    *  skip the badge without it. */
@@ -624,40 +625,56 @@ export function SessionRail({
         </span>
       </header>
       {drafts.length > 0 && (
-        <ul className="wd-dash-rail-drafts" aria-label="New sessions not created yet">
-          {drafts.map((id) => (
-            <li key={id} className="wd-dash-rail-draft">
-              <button
-                type="button"
-                className={'wd-dash-rail-item wd-dash-rail-item-draft' + (id === activeSessionId ? ' wd-dash-rail-item-active' : '')}
-                onClick={() => onSelect(id)}
-                title="New session: not created yet. Its text and settings are kept while you look at other sessions."
-              >
-                <span className="wd-dash-rail-lines">
-                  <span className="wd-dash-rail-line">
-                    <span className="wd-dash-rail-name">New session</span>
-                    <span className="wd-dash-rail-slot">draft</span>
-                  </span>
-                  <span className="wd-dash-rail-line wd-dash-rail-sub">
-                    <span className="wd-dash-rail-summary">no project yet</span>
-                  </span>
-                </span>
-              </button>
-              {onDiscardDraft && (
+        <ul className="wd-dash-rail-new-sessions" aria-label="New sessions not created yet">
+          {drafts.map(({ id, creating = false }) => {
+            const text = draftRowText(creating);
+            return (
+              <li key={id} className="wd-dash-rail-new-session">
                 <button
                   type="button"
-                  className="wd-dash-rail-draft-discard"
-                  onClick={() => onDiscardDraft(id)}
-                  title="Discard this new session"
-                  aria-label="Discard this new session"
+                  className={
+                    'wd-dash-rail-item wd-dash-rail-item-draft' +
+                    (creating ? ' wd-dash-rail-item-creating' : '') +
+                    (id === activeSessionId ? ' wd-dash-rail-item-active' : '')
+                  }
+                  aria-busy={creating}
+                  onClick={() => onSelect(id)}
+                  title={
+                    creating
+                      ? 'Creating this session: the worktree is being made and its Claude started.'
+                      : 'New session: not created yet. Its text and settings are kept while you look at other sessions.'
+                  }
                 >
-                  ×
+                  <span className="wd-dash-rail-lines">
+                    <span className="wd-dash-rail-line">
+                      <span className="wd-dash-rail-name">New session</span>
+                      <span className="wd-dash-rail-slot">{text.slot}</span>
+                    </span>
+                    <span className="wd-dash-rail-line wd-dash-rail-sub">
+                      {creating && <span className="wd-spinner" aria-hidden="true" />}
+                      <span className="wd-dash-rail-summary" role={creating ? 'status' : undefined}>
+                        {text.line}
+                      </span>
+                    </span>
+                  </span>
                 </button>
-              )}
-            </li>
-          ))}
+                {onDiscardDraft && !creating && (
+                  <button
+                    type="button"
+                    className="wd-dash-rail-draft-discard"
+                    onClick={() => onDiscardDraft(id)}
+                    title="Discard this new session"
+                    aria-label="Discard this new session"
+                  >
+                    ×
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
+
       {!anySessions ? (
         <p className="wd-dash-rail-empty">No worktrees yet. Click + to create one.</p>
       ) : (

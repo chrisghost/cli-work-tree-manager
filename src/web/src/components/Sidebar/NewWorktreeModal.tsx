@@ -40,6 +40,8 @@ interface Props {
   page?: boolean;
   /** With `page`: whether it is the one on screen (it is hidden, not unmounted, when it isn't). */
   active?: boolean;
+  /** Told whenever Create is under way or has ended (the draft's rail row shows "initializing…"). */
+  onSubmittingChange?: (submitting: boolean) => void;
   /** Called with the new session id on successful create; `started` when
    *  Claude was started with the prompt (open its terminal). */
   onCreated: (sessionId: string, result?: { started?: 'started' | 'queued' | 'after-setup'; warnings?: string[] }) => void;
@@ -121,6 +123,7 @@ export function NewWorktreeModal({
   title = 'New worktree',
   page = false,
   active = true,
+  onSubmittingChange,
   onCreated,
   onClose,
   onManageRepos,
@@ -276,6 +279,11 @@ export function NewWorktreeModal({
   // Created, but Claude didn't start: say so here, then let them go on.
   const [createdNoStart, setCreatedNoStart] = useState<{ id: string; reason: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const submittingChange = useRef(onSubmittingChange);
+  submittingChange.current = onSubmittingChange;
+  useEffect(() => {
+    submittingChange.current?.(submitting);
+  }, [submitting]);
   const [error, setError] = useState<string | null>(null);
   const firstFocusRef = useRef<HTMLSelectElement | HTMLInputElement | HTMLTextAreaElement | null>(null);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
