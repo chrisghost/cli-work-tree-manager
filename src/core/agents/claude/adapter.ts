@@ -1,6 +1,8 @@
 import { checkQuestionMenu, questionMenuKeys } from './questions.js';
 import { keepClaudeUpdated, updateCheckText } from './tool-update.js';
 import { claudeStartupQuestion } from './startup-question.js';
+import { claudeOwnerQuestion } from './owner-question.js';
+import { claudePromptState } from './prompt-state.js';
 import { sessionTempFolders } from './temp-folders.js';
 import { trustSessionFolder } from './folder-trust.js';
 import { claudeToolShell } from './tool-shell.js';
@@ -73,7 +75,7 @@ export const claudeAgent: AgentAdapter = {
     // The session's account (null: work's own runs, on the configured default).
     env: (session) => accountEnv(session ? sessionAccount(session) : defaultAccountName()),
     // `--settings ~/.work/claude-settings.json`: work's hooks and status line for this Claude alone.
-    // (`write: false`: the dev server names the file the installed work wrote, never its own build.)
+    // (`write: false`: the dev server names the file the installed Dirigent wrote, never its own build.)
     sessionTool: (tool, o) => withSessionSettings(tool, sessionSettingsFile(o)),
     startedWithSessionHooks: startedWithSessionSettings,
     // Its folder marked trusted on the session's account (`projects[<cwd>].hasTrustDialogAccepted`).
@@ -117,6 +119,10 @@ export const claudeAgent: AgentAdapter = {
     submit: typeThenEnter,
     // Before its first turn in a folder it wasn't told to trust: its own question, which no hook reports.
     startupQuestion: claudeStartupQuestion,
+    // Resumed on another login than the one that started it: "Copy to <login> and continue", answered only after a switch.
+    ownerQuestion: claudeOwnerQuestion,
+    // Its prompt box: Dirigent types into it by itself only when it is empty (core/pty/prompt-gate.ts).
+    promptState: claudePromptState,
     // Its dialog: "Do you want to …?" over a menu with "❯ 1. Yes"; Enter takes Yes, Esc is "No, and tell Claude what to do differently".
     permissionDialog: { check: checkDialog, keys: { allow: ANSWER_KEYS.allow, deny: ANSWER_KEYS.deny } },
     questionMenu: { check: checkQuestionMenu, keys: questionMenuKeys },
@@ -163,8 +169,8 @@ export const claudeAgent: AgentAdapter = {
 /**
  * Claude with more folders: `--add-dir=<folder>` each. Never `--add-dir <folder>`: Claude's `--add-dir` takes any
  * number of folders, so the session's first prompt, which comes next on the command line, was taken for another
- * folder and Claude started with no task (reported: every `work child spawn` lost its task; the coordinator re-sent
- * each one by hand, as a note, and the children answered in the review UI instead of `work report`). A pair of ours
+ * folder and Claude started with no task (reported: every `dirigent child spawn` lost its task; the coordinator re-sent
+ * each one by hand, as a note, and the children answered in the review UI instead of `dirigent report`). A pair of ours
  * from before (a restored session's stored tool, a folder we add) becomes the one-argument form; never twice. Pure.
  */
 export function claudeWithFolders<T extends { baseArgs: string[] }>(tool: T, folders: readonly string[]): T {

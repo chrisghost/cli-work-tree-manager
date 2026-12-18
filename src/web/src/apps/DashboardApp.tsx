@@ -11,6 +11,7 @@ import { useUpdates } from '../hooks/use-updates.js';
 import { useAccounts } from '../hooks/use-accounts.js';
 import { useOutdatedAgents } from '../hooks/use-outdated-agents.js';
 import { useTaskbar } from '../hooks/use-taskbar.js';
+import { showFaviconBadge } from '../state/favicon-badge.js';
 import { AgentsRestartCard } from '../components/Dashboard/AgentsRestartCard.js';
 import { outdatedNames, outdatedText } from '../state/agent-restart-view.js';
 import { desktopWire, useDesktop } from '../hooks/use-desktop.js';
@@ -52,7 +53,8 @@ import {
   snoozeSession,
   unsnoozeSession,
 } from '../api/client.js';
-import { showNotify, showReviewNotify, usePresence } from '../hooks/use-presence.js';
+import { notifyWanted, showNotify, showReviewNotify, usePresence } from '../hooks/use-presence.js';
+import { cueForNotify } from '../state/cue-sound.js';
 import { coalesce } from '../utils/coalesce.js';
 import { compareInbox, needsAttention, prWantsYou, waitsOnYou, wantsYou } from '../../../core/status/attention.js';
 import { InboxTab } from '../components/Dashboard/tabs/InboxTab.js';
@@ -89,8 +91,12 @@ import { ReviewQueueBar } from '../components/Dashboard/ReviewQueueBar.js';
 import { AssistantPanel } from '../components/Dashboard/AssistantPanel.js';
 import { TerminalDeck } from '../components/Terminal/TerminalDeck.js';
 import { preloadTerminal } from '../components/Terminal/LazyPtyView.js';
-import { nextInQueue, queuePosition, startQueue, type ReviewQueue } from '../state/review-queue.js';
+import { nextInQueue, prevInQueue, queuePosition, startQueue, type ReviewQueue } from '../state/review-queue.js';
+import { cycleWantsYou, waitingTab } from '../state/wants-you.js';
+import { lastSession, noteSessionShown } from '../state/recent-sessions.js';
+import { toggleFocusMode, useFocusMode } from '../state/focus-mode.js';
 import { NewWorktreeModal } from '../components/Sidebar/NewWorktreeModal.js';
+import { creationTitle, useCreations } from '../state/creations.js';
 import { draftId, isDraftId, type SessionDraft } from '../state/session-drafts.js';
 import { DeleteSessionModal } from '../components/Dashboard/DeleteSessionModal.js';
 import { ForkSessionModal } from '../components/Dashboard/ForkSessionModal.js';
@@ -138,7 +144,7 @@ const TAB_LABEL: Record<DashboardTab, string> = {
  * cross-cutting sessions list once (refreshed via SSE), and renders the
  * appropriate tab or session-detail view inside `DashboardLayout`.
  *
- * This is the `work web` direct-load view. `wd`'s `/diff/<hash>` opens
+ * This is the `dirigent web` direct-load view. `wd`'s `/diff/<hash>` opens
  * `ReviewApp` instead (the bare reviewer) — different shell entirely.
  */
 const PR_REFRESH_MS = 120_000;
@@ -154,7 +160,7 @@ function safeLocalStorage(): Storage | null {
 }
 
 /**
- * `dev`: served by the dev server (`work web --dev`) — the top bar says so. `demo`: a demo world; `tour`: one work web
+ * `dev`: served by the dev server (`dirigent web --dev`) — the top bar says so. `demo`: a demo world; `tour`: one dirigent web
  * started for the guided tour, and the dashboard to go back to (guided-tour.md).
  */
 export function DashboardApp({
@@ -162,7 +168,7 @@ export function DashboardApp({
   demo = false,
   tour: tourCtx,
 }: { dev?: boolean; demo?: boolean; tour?: { returnTo: string } } = {}) {
-  // A bare URL (`work web` reopened the browser, or a PC restart) resumes
+  // A bare URL (`dirigent web` reopened the browser, or a PC restart) resumes
   // on the last route this browser was on; an explicit hash always wins.
   const [route, setRoute] = useState<DashboardRoute>(() => {
     const hash = initialHash(window.location.hash, safeLocalStorage());
@@ -217,19 +223,6 @@ export function DashboardApp({
   // while you look at other sessions, gone when Create has made the real one or when it is discarded.
   const [drafts, setDrafts] = useState<SessionDraft[]>([]);
   const draftCount = useRef(0);
-  // The drafts whose Create is under way: their rail row says "initializing…".
-  const [creating, setCreating] = useState<Set<string>>(new Set());
-  const setDraftCreating = useCallback(
-    (id: string, on: boolean) =>
-      setCreating((cur) => {
-        if (cur.has(id) === on) return cur;
-        const next = new Set(cur);
-        if (on) next.add(id);
-        else next.delete(id);
-        return next;
-      }),
-    [],
-  );
   type NewInitial = SessionDraft['initial'] | null;
 
   // Where the session view wants its terminal drawn (the deck follows it).
@@ -450,7 +443,7 @@ export function DashboardApp({
   }, []);
   useEffect(loadReviewsCount, [loadReviewsCount]);
   useSse('/events', {
-    // (Re)connected: whatever changed while the stream was down (work web
+    // (Re)connected: whatever changed while the stream was down (dirigent web
     // restarting, the laptop asleep) was never sent — fetch it now.
     // Changes may have been missed while not connected — on a reconnect, and
     // between the first load and this first connect: fetch again (coalesced).
@@ -469,12 +462,16 @@ export function DashboardApp({
         showReviewNotify(data as ReviewNotifyEvent, reviewShownRef.current, (repo, number) =>
           navigate({ tab: 'reviews', sessionId: null, sessionSubTab: 'term', review: { repo, number, mode: 'overview', at: 0 } }),
         ),
-      notify: (data) =>
-        showNotify(data as NotifyEvent, notifyTarget.current.sessionId, (id, kind) =>
+      notify: (data) => {
+        const ev = data as NotifyEvent;
+        showNotify(ev, notifyTarget.current.sessionId, (id, kind) =>
           // Its terminal, as every way into a session (a finished turn too: where you pick it up); its Review tab
           // when it is its review that finished, its Plan tab when it is a plan that came in for your review.
           notifyTarget.current.open(id, kind === 'review' ? 'review' : kind === 'plan' ? 'plan' : 'term'),
-        ),
+        );
+        // The cue's sound, when it is on: on the same news, whether or not this browser may show notifications.
+        if (notifyWanted(ev, notifyTarget.current.sessionId)) cueForNotify(ev);
+      },
     },
   });
 
@@ -575,6 +572,29 @@ export function DashboardApp({
     [navigate, route.tab],
   );
 
+  // Worktrees made in the background: New worktree's Create hands the request over and closes (the rail shows each
+  // with a bar). Done: you are taken to its terminal when still where you were when you pressed Create — not pulled
+  // out of what you moved on to; there, a toast says it is ready.
+  const routeNow = useRef(route);
+  routeNow.current = route;
+  const creationStart = useRef(new Map<string, string>());
+  const { creations, start: startCreation } = useCreations({
+    onDone: (c, res) => {
+      const was = creationStart.current.get(c.opId);
+      creationStart.current.delete(c.opId);
+      const here = `${routeNow.current.tab}/${routeNow.current.sessionId ?? ''}`;
+      const name = creationTitle(c);
+      if (res.startError) showToast({ text: `Created ${name}, but Claude didn't start: ${res.startError}`, kind: 'error' });
+      else if (res.warnings?.length) showToast(withWarnings('Created', res.warnings));
+      else if (was !== here) showToast({ text: `Created ${name}: it is in the rail.` });
+      if (was === here || res.startError) openSession(res.sessionId, 'term');
+    },
+    onFail: (c, message) => {
+      creationStart.current.delete(c.opId);
+      showToast({ text: `Couldn't create ${creationTitle(c)}: ${message}`, kind: 'error' });
+    },
+  });
+
   // The rail's drag order: shared by every window (state.db), applied at once here.
   const [sessionOrder, setSessionOrder] = useState<string[]>([]);
   useEffect(() => {
@@ -585,7 +605,7 @@ export function DashboardApp({
     void saveSessionOrder(order).catch(() => void fetchSessionOrder().then(setSessionOrder, () => {}));
   }, []);
 
-  // The rail's rows as it shows them, for j/k.
+  // The rail's rows as it shows them, for Alt+J/K.
   const railShownRef = useRef<string[]>([]);
   const onRailShownChange = useCallback((ids: string[]) => {
     railShownRef.current = ids;
@@ -607,7 +627,7 @@ export function DashboardApp({
       void placeSession(id, patch).then(setRailLayout, (err: Error) => showToast({ text: err.message, kind: 'error' })),
     [showToast],
   );
-  // The view picked in the rail: kept on the server, since the browser's storage is lost with work web's next address.
+  // The view picked in the rail: kept on the server, since the browser's storage is lost with dirigent web's next address.
   const rememberRailView = useCallback(
     (view: RailViewId) => void saveRailView(view).then(setRailLayout, (err: Error) => showToast({ text: err.message, kind: 'error' })),
     [showToast],
@@ -621,10 +641,10 @@ export function DashboardApp({
     [showToast],
   );
 
-  // Moving between sessions (rail, j/k, n) opens the next one on its terminal, not on the tab you were on.
+  // Moving to another session (the rail, a notification) opens it on its terminal, not on the tab you were on. Alt+I
+  // opens where the thing that waits is (`waitingTab`, as the Inbox row), Alt+O the tab you left it on.
   const hopTo = useCallback((sessionId: string) => openSession(sessionId, 'term'), [openSession]);
-  // j/k walk the sessions with the keyboard: they keep the tab you are on (comparing diffs stays on the diff).
-  // Landing on a terminal would take the keyboard, and the next j would be typed into that session's Claude.
+  // Alt+J/K walk the sessions with the keyboard: they keep the tab you are on (comparing diffs stays on the diff).
   const walkTo = useCallback(
     (sessionId: string) => openSession(sessionId, route.sessionId ? route.sessionSubTab : 'term'),
     [openSession, route.sessionId, route.sessionSubTab],
@@ -650,6 +670,10 @@ export function DashboardApp({
   }, [reviewQueue, route.sessionId, sessions, openSession, navigate]);
   const reviewNextRef = useRef(reviewNext);
   reviewNextRef.current = reviewNext;
+  // The sessions that wanted you at the last Alt+I / Alt+Shift+I, in Inbox order (cycleWantsYou).
+  const wantsYouOrder = useRef<string[]>([]);
+  // What Alt+O goes back to: this window's sessions, newest first (recent-sessions.ts).
+  useEffect(() => noteSessionShown(route.sessionId, route.sessionSubTab), [route.sessionId, route.sessionSubTab]);
   notifyTarget.current = { sessionId: route.sessionId, open: openSession };
   const setSubTab = useCallback(
     (sub: SessionSubTab) => {
@@ -681,13 +705,12 @@ export function DashboardApp({
   const endDraft = useCallback(
     (id: string, then?: () => void) => {
       setDrafts((cur) => cur.filter((d) => d.id !== id));
-      setDraftCreating(id, false);
       if (routeRef.current.sessionId === id) {
         if (then) then();
         else navigate({ tab: routeRef.current.tab, sessionId: null, sessionSubTab: 'term' });
       }
     },
-    [navigate, setDraftCreating],
+    [navigate],
   );
 
   const onSessionDeleted = useCallback(
@@ -734,19 +757,37 @@ export function DashboardApp({
       if (!next) return false;
       walkTo(next.id);
     };
+    // The next (previous) session that wants you, in Inbox order, round and round (cycleWantsYou), opened where what
+    // waits is, as its Inbox row opens it (waitingTab); in the review queue, the next (previous) in the queue.
+    const wantsYouStep = (dir: 1 | -1) => () => {
+      if (reviewQueue && queuePosition(reviewQueue, route.sessionId) !== null) {
+        if (dir === 1) return void reviewNextRef.current();
+        const prev = prevInQueue(reviewQueue, route.sessionId, sessions);
+        if (!prev) return false;
+        return void openSession(prev, 'diff', { lastTurn: true });
+      }
+      const queue = sessions.filter((s) => !isArchived(s) && wantsYou(s)).sort(compareInbox);
+      const ids = queue.map((s) => s.id);
+      const id = cycleWantsYou(ids, route.sessionId, dir, wantsYouOrder.current);
+      wantsYouOrder.current = ids;
+      const next = queue.find((s) => s.id === id);
+      if (!next) return false;
+      const { sub, lastTurn } = waitingTab(next);
+      openSession(next.id, sub, { lastTurn });
+    };
     const handlers: Record<string, () => boolean | void> = {
       'help.shortcuts': () => setHelpOpen((o) => !o),
       'nav.new-worktree': () => openNew(null),
       'nav.next': walk(1),
       'nav.prev': walk(-1),
-      // The next session that wants you, in inbox order, cycling past the one you're on; in the review queue, the
-      // next in the queue.
-      'nav.next-wants-you': () => {
-        if (reviewQueue && queuePosition(reviewQueue, route.sessionId) !== null) return void reviewNextRef.current();
-        const queue = sessions.filter((s) => !isArchived(s) && wantsYou(s)).sort(compareInbox);
-        const next = queue.find((s) => s.id !== route.sessionId) ?? queue[0];
-        if (!next) return false;
-        hopTo(next.id); // its terminal, as every move to another session but j/k
+      'nav.next-wants-you': wantsYouStep(1),
+      'nav.prev-wants-you': wantsYouStep(-1),
+      // Back to the session you were on before this one, on the tab you left it on; again, and you're back.
+      'nav.last-session': () => {
+        const live = new Set(sessions.filter((s) => !isArchived(s)).map((s) => s.id));
+        const back = lastSession(route.sessionId, (id) => live.has(id));
+        // Nothing to go back to: the key is still ours (Alt+O in a terminal is ESC O, which starts a function key).
+        if (back) openSession(back.id, back.sub);
       },
       'go.inbox': go('inbox'),
       'go.sessions': go('sessions'),
@@ -790,10 +831,12 @@ export function DashboardApp({
       for (const action of SESSION_ACTIONS.filter((a) => !a.startsWith('tab-')))
         handlers[`session.${action}`] = () => runSessionKey(action, { archived: isArchived(s) }, sessionHandlers);
     }
+    // Only a session page takes focus mode (its header's corner button and ⋯ do the same).
+    if (route.sessionId) handlers['session.focus'] = toggleFocusMode;
     return handlers;
   }, [
     goTab,
-    hopTo,
+    openSession,
     walkTo,
     route.sessionId,
     sessions,
@@ -829,6 +872,8 @@ export function DashboardApp({
 
   // Current session (if route points at one).
   const activeSession = route.sessionId ? (sessions.find((s) => s.id === route.sessionId) ?? null) : null;
+  // Focus mode: a session page alone, no top bar or rail (focus-mode.ts); every other page ignores it.
+  const focusOn = useFocusMode() && !!route.sessionId;
 
   // Tell the assistant what is on screen while it is open (its prompt hook
   // adds this to every message), whenever the view changes.
@@ -867,10 +912,11 @@ export function DashboardApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- seenKey carries the stage's key: once per stage, not per row refresh
   }, [seenKey, looking]);
 
-  // Unread count in the browser tab, so a pinned tab shows it at a glance.
+  // Unread count in the browser tab, so a pinned tab shows it at a glance: in its title, and on its icon in the cue.
   const inboxCount = useMemo(() => sessions.filter((s) => !isArchived(s) && wantsYou(s)).length, [sessions]);
   useEffect(() => {
-    document.title = inboxCount > 0 ? `(${inboxCount}) work` : 'work';
+    document.title = inboxCount > 0 ? `(${inboxCount}) Dirigent` : 'Dirigent';
+    showFaviconBadge(inboxCount);
   }, [inboxCount]);
   // In the desktop app, the same count on its taskbar / Dock icon, and a flash when a session newly waits on you.
   // Sorted: the set, not the rail's order, says whether it changed.
@@ -1049,7 +1095,9 @@ export function DashboardApp({
       <DashboardLayout
         dev={dev}
         route={route}
+        creating={creations}
         railFolded={route.tab === 'reviews' && !route.sessionId && reviewsRailFolded}
+        focus={focusOn}
         sessions={sessions}
         accounts={accounts}
         onSelectTab={goTab}
@@ -1064,7 +1112,7 @@ export function DashboardApp({
         onRailShownChange={onRailShownChange}
         onHome={goHome}
         onNewWorktree={(project) => openNew(project ? { target: project } : null)}
-        drafts={drafts.map((d) => ({ id: d.id, creating: creating.has(d.id) }))}
+        drafts={drafts.map((d) => d.id)}
         onDiscardDraft={(id) => endDraft(id)}
         inboxCount={inboxCount}
         reviewsCount={reviewsCount}
@@ -1091,7 +1139,7 @@ export function DashboardApp({
             agentNames={agentNames}
             onOpenSession={(id) => openSession(id)}
             taskbarFlash={taskbar.inApp ? { on: taskbar.flashOn, set: taskbar.setFlashOn } : undefined}
-            // In the app: its own version against the work web this window shows (the server's own `running`).
+            // In the app: its own version against the dirigent web this window shows (the server's own `running`).
             mismatch={desk ? versionMismatch(desk.update.appVersion, upd.updates?.running) : null}
           />
         }
@@ -1103,9 +1151,16 @@ export function DashboardApp({
             <NewWorktreeModal
               page
               active={route.sessionId === d.id}
-              onSubmittingChange={(on) => setDraftCreating(d.id, on)}
               title="New session"
               initial={d.initial}
+              start={(req) => {
+                // Create hands the request to the background creation (a row in the rail with a bar) and the draft is over:
+                // the page it was on is the sessions list, where the creation's session is opened when it is ready.
+                const opId = startCreation(req);
+                const onDraft = routeNow.current.sessionId === d.id;
+                creationStart.current.set(opId, `${routeNow.current.tab}/${onDraft ? '' : (routeNow.current.sessionId ?? '')}`);
+                endDraft(d.id);
+              }}
               onCreated={(id, result) => {
                 // What setting it up warned about (a repo not in your config any more…): said, not lost.
                 if (result?.warnings?.length) showToast(withWarnings('Created', result.warnings));
@@ -1137,6 +1192,7 @@ export function DashboardApp({
           layout={railLayout}
           initial={switcherInitial}
           current={switcherCurrent}
+          back={lastSession(route.sessionId, (id) => sessions.some((s) => s.id === id && !isArchived(s)))?.id ?? null}
         />
       )}
       {helpOpen && (
@@ -1155,7 +1211,7 @@ export function DashboardApp({
         restarting={desk ? desk.update?.state === 'installing' : upd.restarting}
         onWhatsNew={() => setWhatsNew({ focus: updates?.available?.version ?? null })}
       />
-      {/* One card at a time in that corner: work's own update first. */}
+      {/* One card at a time in that corner: Dirigent's own update first. */}
       {!updates?.available && (
         <AgentsRestartCard
           names={agentNames}

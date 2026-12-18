@@ -175,7 +175,7 @@ export const SETTINGS: readonly SettingField[] = [
   {
     path: 'internalAgent',
     section: 'Agents & terminals',
-    label: "Agent for work's summaries",
+    label: "Agent for Dirigent's summaries",
     help: 'Writes checkpoint names, catch-ups, archive summaries and the Reviews step.',
     kind: { type: 'text', placeholder: 'claude', pattern: SETTING_PATTERNS.agentId, patternError: "an agent's id: one word (claude)" },
     default: 'claude',
@@ -192,7 +192,7 @@ export const SETTINGS: readonly SettingField[] = [
     'launchViaHost',
     'Agents & terminals',
     'Run sessions in the PTY host',
-    '`work tree` starts its agent in the PTY host, so the dashboard shows the same terminal. Off: in the terminal you ran it from, invisible to the dashboard.',
+    '`dirigent tree` starts its agent in the PTY host, so the dashboard shows the same terminal. Off: in the terminal you ran it from, invisible to the dashboard.',
     true,
   ),
   {
@@ -215,7 +215,7 @@ export const SETTINGS: readonly SettingField[] = [
     path: 'claudeStatusLine',
     section: 'Agents & terminals',
     label: 'Status line under each Claude',
-    help: "work's: the model and how full its context is, the account, the folder and the branch, drawn by work with nothing started. Yours: the one in your Claude settings, run as before. Your settings are never changed.",
+    help: "Dirigent's: the model and how full its context is, the account, the folder and the branch, drawn by Dirigent with nothing started. Yours: the one in your Claude settings, run as before. Your settings are never changed.",
     kind: {
       type: 'choice',
       options: [
@@ -224,7 +224,7 @@ export const SETTINGS: readonly SettingField[] = [
       ],
     },
     default: 'own',
-    when: 'at the next refresh (on the Claudes work starts)',
+    when: 'at the next refresh (on the Claudes Dirigent starts)',
   },
   bool(
     'useBundledConpty',
@@ -252,8 +252,8 @@ export const SETTINGS: readonly SettingField[] = [
   {
     path: 'claudePlugins',
     section: 'Agents & terminals',
-    label: 'Claude plugins installed with work',
-    help: "From Moberg's plugin marketplace (moberg-plugins), one name a line: installed into every Claude account beside work's own and kept up to date. mtk is the Moberg toolkit. Empty: only work's.",
+    label: 'Claude plugins installed with Dirigent',
+    help: "From Moberg's plugin marketplace (moberg-plugins), one name a line: installed into every Claude account beside Dirigent's own and kept up to date. mtk is the Moberg toolkit. Empty: only Dirigent's.",
     kind: {
       type: 'list',
       placeholder: 'mtk',
@@ -261,27 +261,27 @@ export const SETTINGS: readonly SettingField[] = [
       patternError: 'a plugin name: lower case, digits and dashes (mtk)',
     },
     default: ['mtk'],
-    when: 'when work web next starts',
+    when: 'when dirigent web next starts',
   },
   bool(
     'claudeCode.autoUpdate',
     'Agents & terminals',
     'Keep Claude Code up to date',
-    "work looks for a newer Claude Code every hour and installs it the way you installed it (Homebrew, Claude's installer or npm). Sessions then restart onto it between turns, conversations kept; one you were typing in waits.",
+    "Dirigent looks for a newer Claude Code every hour and installs it the way you installed it (Homebrew, Claude's installer or npm). Sessions then restart onto it between turns, conversations kept; one you were typing in waits.",
     true,
   ),
   bool(
     'coordinateOwnCheckout',
     'Agents & terminals',
     "A repo's own checkout may coordinate",
-    'Its Claude may start, message and finish sessions of its own (work child) without first asking you for work coordinate --on. Their permission prompts still come to you, and work coordinate --off in one takes it back there.',
+    'Its Claude may start, message and finish sessions of its own (dirigent child) without first asking you for dirigent coordinate --on. Their permission prompts still come to you, and dirigent coordinate --off in one takes it back there.',
     false,
   ),
   bool(
     'childPromptsToCoordinator',
     'Agents & terminals',
     'A coordinator answers for its sessions',
-    'The sessions a coordinator started never ask you: their questions go to it as reports, and it answers their permission prompts itself (work child answer), asking you in its own conversation when it wants to. Off: their prompts come to you.',
+    'The sessions a coordinator started never ask you: their questions go to it as reports, and it answers their permission prompts itself (dirigent child answer), asking you in its own conversation when it wants to. Off: their prompts come to you.',
     false,
   ),
   // ---- Theme
@@ -327,7 +327,7 @@ export const SETTINGS: readonly SettingField[] = [
     path: 'terminal.fontFamily',
     section: 'Theme',
     label: 'Terminal font',
-    help: "A font installed on this computer (work doesn't ship fonts). Several, comma-separated, are tried in order; work's own list comes after yours, so a name that isn't installed falls back to it.",
+    help: "A font installed on this computer (Dirigent doesn't ship fonts). Several, comma-separated, are tried in order; Dirigent's own list comes after yours, so a name that isn't installed falls back to it.",
     kind: {
       type: 'text',
       placeholder: 'Hack, JetBrains Mono…',
@@ -641,7 +641,7 @@ export const SETTINGS: readonly SettingField[] = [
     path: 'time.tempo.tokenEnv',
     section: 'Time',
     label: 'Environment variable with the Tempo token',
-    help: 'Set up Tempo on the Time tab instead, or set this variable for work web (it wins). The token is never stored in config.',
+    help: 'Set up Tempo on the Time tab instead, or set this variable for dirigent web (it wins). The token is never stored in config.',
     kind: { type: 'text', placeholder: 'TEMPO_API_TOKEN' },
     default: 'TEMPO_API_TOKEN',
   },
@@ -666,15 +666,15 @@ export const SETTINGS: readonly SettingField[] = [
     'usage.statusLine',
     'Archive & usage',
     "Read plan limits from Claude's status line",
-    "The Usage meter's source: work's line on the Claudes work starts. Off: they show your own. Your own settings are never changed.",
+    "The Usage meter's source: Dirigent's line on the Claudes Dirigent starts. Off: they show your own. Your own settings are never changed.",
     true,
     'when each Claude next starts',
   ),
 ];
 
-/** What the Settings page says isn't on it (edit config.json for those: `work config edit`). */
+/** What the Settings page says isn't on it (edit config.json for those: `dirigent config edit`). */
 export const SETTINGS_ELSEWHERE =
-  'Repos and groups are on the Repos page, Claude accounts on Accounts, which PRs are reviewed on Reviews. Saved prompts, status hooks, the agent’s flags, the port range, git hosts, the terminal’s own colours over its theme (terminal.colors), the keyboard (keys: also Settings → Keyboard) and the Time tab’s hints, holidays and vacation are in config.json: work config edit opens it.';
+  'Repos and groups are on the Repos page, Claude accounts on Accounts, which PRs are reviewed on Reviews. Saved prompts, status hooks, the agent’s flags, the port range, git hosts, the terminal’s own colours over its theme (terminal.colors), the keyboard (keys: also Settings → Keyboard) and the Time tab’s hints, holidays and vacation are in config.json: dirigent config edit opens it.';
 
 export const settingAt = (path: string): SettingField | undefined => SETTINGS.find((f) => f.path === path);
 

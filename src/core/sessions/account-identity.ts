@@ -1,6 +1,6 @@
 /**
  * Who an account is logged in as, and what follows from knowing it: the login word shown for it, and whether two
- * accounts are the same login. Pure and import-free, like account-names.ts: `work account list` and the dashboard say
+ * accounts are the same login. Pure and import-free, like account-names.ts: `dirigent account list` and the dashboard say
  * the same thing by the same rule.
  */
 
@@ -32,6 +32,16 @@ export function identityText(identity?: AccountIdentity | null): string {
 }
 
 const key = (text: string | undefined): string => (text ?? '').trim().toLowerCase();
+
+/**
+ * Two accounts are different logins: both emails known, and not the same email (case-blind) and organisation. False when
+ * either isn't known — nothing is claimed then. Switching between such accounts, Claude Code asks whose each conversation
+ * is ("Copy to <login> and continue"), and Dirigent answers it (account-switch-owner.ts).
+ */
+export function differentLogins(a?: AccountIdentity | null, b?: AccountIdentity | null): boolean {
+  if (!key(a?.email) || !key(b?.email)) return false;
+  return key(a?.email) !== key(b?.email) || key(a?.organization) !== key(b?.organization);
+}
 
 /**
  * The first other account with the same login as `name`: the same email (case-blind) and the same organisation (none

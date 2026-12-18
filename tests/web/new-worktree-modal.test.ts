@@ -572,6 +572,22 @@ describe('no branch name (reported: a session meant for main started on a featur
   });
 });
 
+describe('in work web: Create hands the creation over and the dialog closes at once', () => {
+  it('calls start with the request and closes; it neither waits for the server nor creates by itself', async () => {
+    const start = vi.fn();
+    const { onClose, onCreated } = await open({ start, initial: { target: 'jobly' } });
+    act(() => type(container.querySelector<HTMLTextAreaElement>('textarea')!, 'Add CSV export'));
+    await flush();
+    await submit();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(start.mock.calls[0][0]).toMatchObject({ target: 'jobly', prompt: 'Add CSV export' });
+    expect(start.mock.calls[0][0].branch).toBeTruthy();
+    expect(api.createWorktree).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onCreated).not.toHaveBeenCalled();
+  });
+});
+
 describe('images pasted into "What should Claude do?" (as Claude Code shows them)', () => {
   /** A paste of `text` and/or image files; returns the event, to see whether the browser's own paste was prevented. */
   const paste = async (el: Element, { text = '', images = 0 }: { text?: string; images?: number }) => {
@@ -620,6 +636,18 @@ describe('images pasted into "What should Claude do?" (as Claude Code shows them
     act(() => type(textarea(), textarea().value + 'go'));
     await submit();
     expect(api.createWorktree).toHaveBeenCalledWith(expect.objectContaining({ prompt: '[Image #1] go', images: ['id-2'] }));
+  });
+
+  it('handed to start (work web): the images go with the request, and closing the dialog does not forget them', async () => {
+    const start = vi.fn();
+    await open({ initial: { target: 'jobly' }, start });
+    await paste(textarea(), { images: 1 });
+    act(() => type(textarea(), textarea().value + 'fix this'));
+    await submit();
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ prompt: '[Image #1] fix this', images: ['id-1'] }));
+    act(() => root.unmount()); // the dialog closes: the session takes the images
+    expect(api.discard).not.toHaveBeenCalled();
+    root = createRoot(container); // afterEach unmounts again
   });
 
   it('text wins over an image (the terminal rule)', async () => {

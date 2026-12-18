@@ -7,8 +7,8 @@ import { setupLogTail } from '../core/worktree/repo-scripts.js';
 import { sessionFromArgs, sessionPositionals } from './shared/session-arg.js';
 
 /**
- * `work script [target] [branch]` — a session's setup script (core/worktree/repo-scripts.ts), as the session page's
- * setup chip has it, through a running work web (GET …/setup, POST …/setup/run, …/setup/stop). No
+ * `dirigent script [target] [branch]` — a session's setup script (core/worktree/repo-scripts.ts), as the session page's
+ * setup chip has it, through a running dirigent web (GET …/setup, POST …/setup/run, …/setup/stop). No
  * flag: where the run stands. --run and --stop make the session's processes start and stop: never pre-allowed.
  */
 
@@ -21,14 +21,14 @@ function fail(message: string): void {
 
 function stateLine(d: SetupStateWire): string {
   if (!d.run) {
-    return d.configured ? 'not run yet (work script --run)' : 'no setup script (work config repo <alias> --set setupScript=…)';
+    return d.configured ? 'not run yet (dirigent script --run)' : 'no setup script (dirigent config repo <alias> --set setupScript=…)';
   }
   const r = d.run;
   const failing = r.repos.filter((x) => x.exitCode !== 0);
   if (r.state === 'running') return `${chalk.yellow('running')} since ${r.startedAt}${r.waiting ? ' (its agent starts when it ends)' : ''}`;
   if (r.state === 'done') return `${chalk.green('done')} at ${r.endedAt ?? r.startedAt}`;
   const why = r.interrupted
-    ? 'work stopped while it ran'
+    ? 'Dirigent stopped while it ran'
     : r.stopped
       ? 'stopped'
       : failing.map((x) => `${x.alias} ${x.timedOut ? 'timed out' : `exit ${x.exitCode ?? 'none'}`}`).join(', ');
@@ -37,7 +37,7 @@ function stateLine(d: SetupStateWire): string {
 
 export const scriptCommand: CommandModule = {
   command: 'script [target] [branch]',
-  describe: "A session's setup script: where its run stands (no flag), its log, run it again or stop it (through work web)",
+  describe: "A session's setup script: where its run stands (no flag), its log, run it again or stop it (through dirigent web)",
   builder: (yargs) =>
     sessionPositionals(yargs)
       .option('log', { type: 'boolean', describe: "Print the tail of the setup script's output" })

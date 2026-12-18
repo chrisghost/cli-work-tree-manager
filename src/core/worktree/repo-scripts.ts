@@ -143,7 +143,7 @@ function withReal(p: string): string[] {
 }
 
 /** Each repo of the session with a script of this kind, in the session's order (`only`: just these aliases). Never
- *  a repo's own checkout (`work tree <repo>` with no branch): that is your real folder, not a worktree work made. */
+ *  a repo's own checkout (`dirigent tree <repo>` with no branch): that is your real folder, not a worktree work made. */
 export function scriptsFor(
   kind: ScriptKind,
   session: WorktreeSession,
@@ -376,7 +376,7 @@ function stopRememberedTree(id: string, run: ScriptRun, look: PidLookups): Promi
     killTreeHard(pid);
     return whenGone(pid, started + STOP_WAIT_MS).then(() => {
       if (isPidAlive(pid))
-        report('warn', `The setup script of ${id} (pid ${pid}) could not be stopped: work goes on without waiting for it.`);
+        report('warn', `The setup script of ${id} (pid ${pid}) could not be stopped: Dirigent goes on without waiting for it.`);
     });
   });
 }
@@ -642,7 +642,7 @@ function runScript(
         // is stopped, and settles failed by the exit (or the bounded shutdown) above.
         report(
           'error',
-          `work could not record the ${entry.alias} script it started (${err instanceof Error ? err.message : String(err)}): it is stopped.`,
+          `Dirigent could not record the ${entry.alias} script it started (${err instanceof Error ? err.message : String(err)}): it is stopped.`,
         );
         stopChildTree(child);
       }
@@ -655,12 +655,12 @@ function runScript(
 /**
  * Starts a session's agent that waited on its setup run. Settling is its report: resolved once the start is made (or
  * its prompt kept another way, as a note), and the start then leaves the row; rejected (or throwing) when it could do
- * neither, and the start stays in the row, to be made once more (by the next run's end, or work web's next sweep).
+ * neither, and the start stays in the row, to be made once more (by the next run's end, or dirigent web's next sweep).
  */
 export type SetupStarter = (id: string, start: PendingStart, run: ScriptRun) => void | Promise<unknown>;
 let starter: SetupStarter | null = null;
 
-/** Who starts a session's agent that waited on its setup run (wired to startSessionWithPrompt by work web). A
+/** Who starts a session's agent that waited on its setup run (wired to startSessionWithPrompt by dirigent web). A
  *  pending start is handed over only by a process that has one. */
 export function setSetupStarter(fn: SetupStarter | null): void {
   starter = fn;
@@ -812,7 +812,7 @@ function handOver(id: string, starts: HandedStart[], run: ScriptRun, unrecorded?
         inHand.delete(key);
         report(
           'error',
-          `The agent start that waited on the setup script of ${id} did not happen, nor was its prompt kept as a note (${err instanceof Error ? err.message : String(err)}): it is kept and made again after the next setup run or when work web next starts.`,
+          `The agent start that waited on the setup script of ${id} did not happen, nor was its prompt kept as a note (${err instanceof Error ? err.message : String(err)}): it is kept and made again after the next setup run or when dirigent web next starts.`,
         );
       },
     );
@@ -825,7 +825,7 @@ const endedListeners = new Set<SetupEndedListener>();
 /**
  * Told once per setup run when it ends, however it ends (done, failed, timed out, stopped, cancelled) and however it
  * was started, after its row is written: a run this process drives when its last script has exited; a run of another
- * process when this one ends it (endRun). work web broadcasts `setup-changed`. Returns the unsubscribe.
+ * process when this one ends it (endRun). dirigent web broadcasts `setup-changed`. Returns the unsubscribe.
  */
 export function onSetupEnded(fn: SetupEndedListener): () => void {
   endedListeners.add(fn);
@@ -847,7 +847,7 @@ function tellEnded(id: string, run: ScriptRun): void {
 export interface RunSetupOptions {
   /** Only these repos (the worktrees a call made, the repo just added). */
   only?: readonly string[];
-  /** Each piece of the log as it is written (a foreground `work tree` shows it). */
+  /** Each piece of the log as it is written (a foreground `dirigent tree` shows it). */
   onOutput?: (text: string) => void;
   /** Each script's limit (default SETUP_TIMEOUT_MS). */
   timeoutMs?: number;
@@ -996,7 +996,7 @@ async function drive(
     } catch (err) {
       report(
         'error',
-        `work could not record how the setup script of ${id} ended (${err instanceof Error ? err.message : String(err)}): it is treated as failed.`,
+        `Dirigent could not record how the setup script of ${id} ended (${err instanceof Error ? err.message : String(err)}): it is treated as failed.`,
       );
       unrecorded = me.pending;
       ended = {
@@ -1064,8 +1064,8 @@ export function setupLogTail(id: string, maxBytes = 64 * 1024): string {
 export function setupFailureNote(run: ScriptRun): string | null {
   if (run.state !== 'failed') return null;
   const why: string[] = [];
-  if (run.unrecorded) why.push('work could not record its result');
-  if (run.interrupted) why.push('work stopped while it ran');
+  if (run.unrecorded) why.push('Dirigent could not record its result');
+  if (run.interrupted) why.push('Dirigent stopped while it ran');
   for (const r of run.repos) {
     if (r.timedOut) why.push(`${r.alias}: ran past its time limit and was stopped`);
     else if (r.exitCode === null) why.push(`${r.alias}: ${run.stopped ? 'stopped before it finished' : 'did not exit by itself'}`);
@@ -1074,7 +1074,7 @@ export function setupFailureNote(run: ScriptRun): string | null {
   if (run.stopped && !why.length) why.push('it was stopped before it finished');
   if (!why.length) why.push('it did not finish');
   const where = run.log ? ` Its log: ${run.log}` : '';
-  return `Note from work: this worktree's setup script failed (${why.join('; ')}).${where} What it sets up (dependencies, generated files) may be missing.`;
+  return `Note from Dirigent: this worktree's setup script failed (${why.join('; ')}).${where} What it sets up (dependencies, generated files) may be missing.`;
 }
 
 /** Record that a start waits on this session's running setup run — only one this process drives. True when it
@@ -1199,7 +1199,7 @@ function endRun(id: string, keepStart: boolean, look: PidLookups): ScriptRun | n
   return res.run;
 }
 
-/** The user's Stop (and work web's sweep of interrupted runs): the run reads failed at once, and what waits on it
+/** The user's Stop (and dirigent web's sweep of interrupted runs): the run reads failed at once, and what waits on it
  *  starts with the note once its script's tree is gone (bounded). Returns the run as it is now, or null when there is
  *  none. */
 export function stopSetup(id: string, look: PidLookups = {}): ScriptRun | null {
@@ -1254,7 +1254,7 @@ export function takeFailureNote(id: string): string | null {
 
 /**
  * Rows an earlier work process left: still `running`, or over but holding a start nobody made (waiting, or handed
- * over and never settled: inFlight) — and no live process watches them. work web settles each at start with
+ * over and never settled: inFlight) — and no live process watches them. dirigent web settles each at start with
  * stopSetup (after setSetupStarter).
  */
 export function interruptedSetups(): Array<{ id: string; run: ScriptRun }> {
@@ -1306,7 +1306,7 @@ export interface ArchiveScriptsOptions {
   timeoutMs?: number;
   /** Just these repos (aliases): the ones whose worktree the removal takes (scriptsFor's `only`). */
   only?: readonly string[];
-  /** The log is deleted with the session right after (Delete worktree, `work remove`, Clean up's delete): a failure's
+  /** The log is deleted with the session right after (Delete worktree, `dirigent remove`, Clean up's delete): a failure's
    *  warning carries the end of that repo's output instead of the log's path. */
   logGoes?: boolean;
 }

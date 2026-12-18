@@ -129,7 +129,7 @@ export function defaultCleanupDeps(opts: CleanupDepsOptions = {}): CleanupDeps {
   const run = opts.run ?? defaultRunner;
   const config = () => {
     const c = loadConfig();
-    if (!c) throw new Error('No config: run `work init` first.');
+    if (!c) throw new Error('No config: run `dirigent init` first.');
     return c;
   };
   return {
@@ -162,7 +162,7 @@ export function defaultCleanupDeps(opts: CleanupDepsOptions = {}): CleanupDeps {
       if (action === 'archive') {
         // Keeps the conversation; the worktree stays when it has work in it.
         const session = loadHistory().find((h) => sessionIdFor(h) === s.id);
-        if (!session) throw new Error('Not archived: work does not track it.');
+        if (!session) throw new Error('Not archived: Dirigent does not track it.');
         const out = await archiveSession(session, defaultArchiveDeps({ release: opts.release, run }), { by: 'cleanup' });
         if (!out.ok) throw new Error(out.message);
         for (const w of out.warnings ?? []) report('warn', w);

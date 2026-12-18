@@ -41,7 +41,7 @@ afterEach(async () => {
   fs.rmSync(configDir, { recursive: true, force: true });
 });
 
-describe('work pty-host --stop only kills a verified host (reviewed bug)', () => {
+describe('dirigent pty-host --stop only kills a verified host (reviewed bug)', () => {
   it('kills the host that answers with the recorded pid, and removes the file', async () => {
     const kill = vi.fn(() => true);
     writeInfo(4242, await fakeHost(4242));
@@ -165,12 +165,12 @@ describe('stopHost --force: a hung host', () => {
   });
 });
 
-describe('looksLikeHost: the recorded pid runs `work pty-host`', () => {
+describe('looksLikeHost: the recorded pid runs `dirigent pty-host`', () => {
   it('a host, from the runtime copy or a checkout; not a --stop / --restart / --status call, nor anything else', () => {
     expect(
       looksLikeHost('"C:\\Users\\me\\.work\\runtime\\2.8.0\\node.exe" C:\\Users\\me\\.work\\runtime\\2.8.0\\dist\\bin.js pty-host'),
     ).toBe(true);
-    expect(looksLikeHost('node /usr/lib/node_modules/@moberg_hr/work-tree/dist/bin.js pty-host')).toBe(true);
+    expect(looksLikeHost('node /usr/lib/node_modules/@moberg_hr/dirigent/dist/bin.js pty-host')).toBe(true);
     expect(looksLikeHost('node dist/bin.js pty-host --restart --force')).toBe(false);
     expect(looksLikeHost('node dist/bin.js pty-host --status')).toBe(false);
     expect(looksLikeHost('node dist/bin.js web --no-open')).toBe(false);

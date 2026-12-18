@@ -132,7 +132,7 @@ export interface AgentLaunch {
    */
   startedWithSessionHooks?(commandLine: string): boolean;
   /**
-   * Before work starts a session's agent in `cwd` (a folder work made or you added): tell the agent that folder is
+   * Before Dirigent starts a session's agent in `cwd` (a folder work made or you added): tell the agent that folder is
    * trusted, so it doesn't stop at its own "do you trust this folder?" (Claude: claude/folder-trust.ts). Absent: nothing.
    */
   trustFolder?(session: Pick<WorktreeSession, 'account'> | null, cwd: string): void;
@@ -144,13 +144,44 @@ export interface AgentLaunch {
 }
 
 /** Whether a keystroke may answer a permission request now (the dialog on its screen is that request's), and if not, why. */
-export type DialogCheck = { ok: true } | { ok: false; reason: 'no-dialog' | 'other-request' | 'not-default' };
+export type DialogCheck = { ok: true } | { ok: false; reason: 'no-dialog' | 'other-request' | 'not-default' | 'draft' };
 
 /** Its question menu on screen: may it be answered by keystroke now. */
-export type MenuCheck = { ok: true } | { ok: false; reason: 'no-menu' | 'other-menu' | 'multi-select' };
+export type MenuCheck = { ok: true } | { ok: false; reason: 'no-menu' | 'other-menu' | 'multi-select' | 'draft' };
+
+/** A step of the agent's question about a conversation another login started (`AgentInput.ownerQuestion`). */
+export interface OwnerQuestionScreen {
+  /** 'choose': exit, change login or carry it over; 'confirm': the carry-over's own "are you sure". */
+  step: 'choose' | 'confirm';
+  /** The login it would carry the conversation over to, as the screen names it ("ana@example.com (Acme)"). */
+  login: string;
+  /** The one key toward carrying it over: a cursor move, or Enter when the cursor is on that option. */
+  key: string;
+  /** `key` confirms the option under the cursor (Enter), rather than moving the cursor. */
+  submits: boolean;
+}
+
+/**
+ * A terminal's visible screen for an agent to read its prompt from: each row as drawn, and as drawn without its dim
+ * cells (blanked, same columns) — the placeholder and suggestions an agent draws dim in an empty prompt are not a draft.
+ * `cursor`: where it is (rows from the top), null when hidden or not known.
+ */
+export interface PromptScreen {
+  rows: string[];
+  bright: string[];
+  cursor: { x: number; y: number } | null;
+}
+
+/** What is in its prompt: nothing (Dirigent may type), something of yours, or it can't tell (no prompt on screen it knows). */
+export type PromptState = 'empty' | 'draft' | null;
 
 /** Typing into its terminal. */
 export interface AgentInput {
+  /**
+   * Its prompt, read from its screen (`PromptScreen`): Dirigent types into it by itself only when this says `empty`
+   * (core/pty/prompt-gate.ts). Absent: the PTY host follows your keys instead (`DraftRecord`).
+   */
+  promptState?(screen: PromptScreen): PromptState;
   /** Type `text` into its prompt and submit it (`write`: the PTY; `wait`: a pause, for tests). */
   submit(write: (data: string) => Promise<boolean>, text: string, wait?: (ms: number) => Promise<void>): Promise<boolean>;
   /**
@@ -158,6 +189,13 @@ export interface AgentInput {
    * folder?"): what it asks in a line, or null. Absent: it has none work knows. Never answered by work.
    */
   startupQuestion?(screen: string): string | null;
+  /**
+   * Its question when a conversation another login started is resumed on this one (Claude Code: "This session belongs
+   * to another account"), read from its screen: the step shown and the one key that goes toward carrying the
+   * conversation over to this login. Answered by work only right after a switch you asked for (account-switch-owner.ts).
+   * Absent: it has none work knows.
+   */
+  ownerQuestion?(screen: string): OwnerQuestionScreen | null;
   /** Its permission dialog on a terminal screen; absent: work can't answer its prompts by keystroke. */
   permissionDialog?: {
     check(screen: string, req: PermissionRequest): DialogCheck;
@@ -314,7 +352,7 @@ export interface AgentWorkspace {
   write(dir: string, o: { allow: AllowRule[]; hooks: WorkHook[] }): string[];
 }
 
-/** Giving the agent work's skills (how to use `work` and `wd -c`): SKILL.md folders, the Agent Skills format. */
+/** Giving the agent work's skills (how to use `dirigent` and `wd -c`): SKILL.md folders, the Agent Skills format. */
 export interface AgentSkills {
   /** Make work's skills available to it, user-wide: from `skillsDir` (null: not found next to work — one that needs the files says so). Its outcome in a line; never throws for a missing agent. */
   install(o: { skillsDir: string | null }): Promise<{ ok: boolean; message: string }>;
@@ -328,7 +366,7 @@ export interface AgentUsageSource {
    * A lean server passes `lean` and expects nothing changed. Loaded lazily: the hook processes import the adapter too.
    */
   setup?(o: { enabled: boolean; lean: boolean }): Promise<string>;
-  /** `work usage --restore`: give the agent's own setting back now. */
+  /** `dirigent usage --restore`: give the agent's own setting back now. */
   restore?(): Promise<{ ok: boolean; message: string }>;
   /**
    * Ask the agent for what its readings can't carry (Claude: a model's own weekly window, as Fable's, `usage-ask.ts`)
@@ -391,7 +429,7 @@ export interface AccountSetupResult extends AccountSetupItem {
   error?: string;
 }
 
-/** Adding, choosing and forgetting an agent's accounts (`work account`). Never deletes an account's folder: its login and conversations are the user's. */
+/** Adding, choosing and forgetting an agent's accounts (`dirigent account`). Never deletes an account's folder: its login and conversations are the user's. */
 export interface AgentAccountAdmin {
   /** Record a new account (its folder: `dir`, else the agent's default place for it), made when missing. Returns the folder. */
   add(name: string, dir?: string): Promise<string>;
@@ -466,12 +504,12 @@ export interface AgentAdapter {
   /** The line in an instructions file that makes it read another (Claude's `@api/CLAUDE.md`), for a
    *  session folder's file (session-instructions.ts); absent: it can't import, and a group's combined file is copied instead. */
   instructionsImport?(relPath: string): string;
-  /** Folders whose changes mean it did something (its conversations, its process state): work web watches them to refresh the dashboard at once. */
+  /** Folders whose changes mean it did something (its conversations, its process state): dirigent web watches them to refresh the dashboard at once. */
   activityRoots?(): string[];
   /** The folders where it writes a session's scratch files (an artifact's HTML before it is published): the pane beside
    *  the terminal may show a file in one of these, as well as the session's own files; absent: only those. */
   tempFolders?(session: Pick<WorktreeSession, 'paths' | 'isGroup'>): string[];
-  /** Installing work's skills for it (skills.ts); absent: it isn't told about `work`'s commands. */
+  /** Installing Dirigent's skills for it (skills.ts); absent: it isn't told about `dirigent`'s commands. */
   skills?: AgentSkills;
   /** Its settings in a folder work runs it in (the Ctrl+K assistant); absent: only the instructions file is written, and it asks before every command. */
   workspace?: AgentWorkspace;
@@ -479,7 +517,7 @@ export interface AgentAdapter {
   usage?: AgentUsageSource;
   /** Several logins to run sessions on, and moving a session between them; absent: one login. */
   accounts?: AgentAccounts;
-  /** Keeping the installed tool up to date (work web, hourly; setting `claudeCode.autoUpdate`); absent: left as installed. */
+  /** Keeping the installed tool up to date (dirigent web, hourly; setting `claudeCode.autoUpdate`); absent: left as installed. */
   selfUpdate?: AgentSelfUpdate;
 }
 

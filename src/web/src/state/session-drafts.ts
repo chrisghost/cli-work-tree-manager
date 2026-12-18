@@ -19,11 +19,6 @@ export interface SessionDraft {
 
 const PREFIX = 'draft-';
 
-/** What a draft's rail row says: waiting for you to fill it in, or being made (Create was clicked). Pure. */
-export function draftRowText(creating: boolean): { slot: string; line: string } {
-  return creating ? { slot: 'creating', line: 'initializing…' } : { slot: 'draft', line: 'no project yet' };
-}
-
 export function draftId(n: number): string {
   return `${PREFIX}${n}`;
 }

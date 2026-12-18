@@ -287,8 +287,10 @@ export interface CreateWorktreeRequest {
   name?: string;
   /** The Claude account it runs on (absent: the default one). */
   account?: string;
-  /** It may start and drive sessions of its own without asking (`work child`): your tick is the grant. */
+  /** It may start and drive sessions of its own without asking (`dirigent child`): your tick is the grant. */
   coordinate?: boolean;
+  /** An id of the dialog's own: what the creation is doing can be asked for under it (`fetchWorktreeProgress`). */
+  opId?: string;
 }
 
 export interface CreateWorktreeResponse {
@@ -325,6 +327,11 @@ export function discardPastedImage(id: string): void {
 
 export function createWorktree(req: CreateWorktreeRequest): Promise<CreateWorktreeResponse> {
   return postJson('/api/worktrees', req);
+}
+
+/** What a creation in flight is doing (GET /api/worktrees/progress); `{}` when nothing is known of it (yet). */
+export function fetchWorktreeProgress(opId: string): Promise<Partial<import('../../../core/api-types.js').SetupProgress>> {
+  return getJson(`/api/worktrees/progress?op=${encodeURIComponent(opId)}`);
 }
 
 /** The session's setup run: whether a repo has a script, and the run as recorded (GET /api/sessions/:id/setup). */

@@ -3,6 +3,7 @@ import { keyLabel } from '../../state/keyboard.js';
 import type { AgentsWire, UpdateWire } from '../../../../core/api-types.js';
 import { outdatedText, queuedText, restartLabel, type OutdatedName } from '../../state/agent-restart-view.js';
 import { OutdatedList } from './AgentsRestartCard.js';
+import { CueSoundSwitch } from './CueSoundSwitch.js';
 import { VERSION } from '../../version.js';
 import { ProgressBar } from './UpdateStrip.js';
 import { mismatchText, type VersionMismatch } from '../../../../core/updates/updates.js';
@@ -23,7 +24,7 @@ export interface HelpMenuProps {
   onSettings?: () => void;
   /** The desktop app has an update downloaded: restart onto it. */
   onRestart?: () => void;
-  /** The app and the work web its window shows are different versions (updates.ts versionMismatch). */
+  /** The app and the dirigent web its window shows are different versions (updates.ts versionMismatch). */
   mismatch?: VersionMismatch | null;
   /** Sessions whose agent runs a version from before its tool updated (GET /api/agents), and restarting them. */
   agents?: AgentsWire | null;
@@ -108,8 +109,8 @@ export function HelpMenu({
         data-tour="help"
         className={'wd-help-btn' + (updates?.available || agentsText ? ' wd-help-btn-update' : '')}
         aria-expanded={open}
-        aria-label={`Help: work v${running}${status ? `, ${status}` : ''}${mismatch ? `, work web is v${mismatch.server}` : ''}`}
-        title={`work v${running}${status ? ` · ${status}` : ''}${mismatch ? `\n⚠ ${mismatchText(mismatch)}` : ''}\nHelp: updates, what's new, keyboard shortcuts`}
+        aria-label={`Help: Dirigent v${running}${status ? `, ${status}` : ''}${mismatch ? `, dirigent web is v${mismatch.server}` : ''}`}
+        title={`Dirigent v${running}${status ? ` · ${status}` : ''}${mismatch ? `\n⚠ ${mismatchText(mismatch)}` : ''}\nHelp: updates, what's new, keyboard shortcuts`}
         onClick={() => setOpen((o) => !o)}
       >
         {mismatch && (
@@ -122,7 +123,7 @@ export function HelpMenu({
       {open && (
         <div className="wd-help-panel" role="dialog" data-popover aria-label="Help">
           <p className="wd-help-version">
-            work v{running}
+            Dirigent v{running}
             {status && <span className="wd-help-status"> · {status}</span>}
           </p>
           {mismatch && (
@@ -176,6 +177,7 @@ export function HelpMenu({
               <span>Flash the taskbar when a session needs you</span>
             </label>
           )}
+          <CueSoundSwitch className="wd-help-toggle" />
           {onAccounts && (
             <button type="button" className="wd-row-menu-item" onClick={pick(onAccounts)}>
               Claude accounts <kbd>g a</kbd>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { draftId, draftRowText, isDraftId } from '../../src/web/src/state/session-drafts.js';
+import { draftId, isDraftId } from '../../src/web/src/state/session-drafts.js';
 
 describe('session drafts (New worktree as a temporary session)', () => {
   it('has ids of its own, which no session id can be', () => {
@@ -9,10 +9,5 @@ describe('session drafts (New worktree as a temporary session)', () => {
     expect(isDraftId(null)).toBe(false);
     expect(isDraftId(undefined)).toBe(false);
     expect(isDraftId('')).toBe(false);
-  });
-
-  it('says what its rail row is doing: waiting to be filled in, or initializing once Create is clicked', () => {
-    expect(draftRowText(false)).toEqual({ slot: 'draft', line: 'no project yet' });
-    expect(draftRowText(true)).toEqual({ slot: 'creating', line: 'initializing…' });
   });
 });

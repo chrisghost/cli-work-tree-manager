@@ -145,7 +145,7 @@ describe('POST /api/worktrees with a first prompt', () => {
     expect((await create(app, { target: 'repo', branch: 'feat/new', prompt: 'x', images: [id] })).status).toBe(400);
   });
 
-  it('no branch: the repo’s own checkout, on the branch it has (as `work tree <repo>`), started with the prompt', async () => {
+  it('no branch: the repo’s own checkout, on the branch it has (as `dirigent tree <repo>`), started with the prompt', async () => {
     const res = await create(app, { target: 'repo', branch: '', prompt: 'look around', name: 'Main checkout' });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { sessionId: string; paths: string[]; started?: string };
@@ -207,6 +207,32 @@ describe('POST /api/worktrees with a first prompt', () => {
     expect(((await res.json()) as { warnings?: string[] }).warnings).toEqual(['not in your config any more, so not set up: docs']);
   });
 
+  it('what a creation is doing can be asked for under its opId while it runs, and is gone when it ends', async () => {
+    const slow = new Hono();
+    let finish!: () => void;
+    mountWorktreeRoutes(slow, {
+      broadcast,
+      create: (_req, _config, onOutput) =>
+        new Promise((resolve) => {
+          onOutput?.('[repo] (repo):\n  Pulling latest changes\n');
+          finish = () => resolve({ ok: true, branch: 'feat/p', launchDir: '/wt/p', paths: ['/wt/p'] });
+        }),
+    });
+    const progress = async (op: string) => (await slow.request(`/api/worktrees/progress?op=${op}`)).json();
+    const made = create(slow, { target: 'repo', branch: 'feat/p', opId: 'op-1' });
+    await vi.waitFor(async () => expect(await progress('op-1')).toMatchObject({ text: 'Creating worktree for repo' }));
+    expect(await progress('op-1')).toMatchObject({
+      log: [
+        { kind: 'step', text: 'repo' },
+        { kind: 'info', text: 'Pulling latest changes' },
+      ],
+    });
+    expect(await progress('someone-else')).toEqual({});
+    finish();
+    expect((await made).status).toBe(200);
+    expect(await progress('op-1')).toEqual({});
+  });
+
   it('a Claude account is passed to the creation (trimmed; empty means the configured default); an unknown one is refused with why', async () => {
     const asked: Array<{ account?: string }> = [];
     const spy = new Hono();
@@ -255,7 +281,7 @@ setTimeout(() => process.exit(9), 30000);`,
       await vi.waitFor(() => expect(ensurePty).toHaveBeenCalledTimes(1), { timeout: 10_000 });
       const [id, spec] = ensurePty.mock.calls[0] as unknown as [string, { initialPrompt: string }];
       expect(id).toBe(newId());
-      expect(spec.initialPrompt).toMatch(/^go\n\nNote from work: this worktree's setup script failed \(repo: exited with code 4\)/);
+      expect(spec.initialPrompt).toMatch(/^go\n\nNote from Dirigent: this worktree's setup script failed \(repo: exited with code 4\)/);
     } finally {
       fs.writeFileSync(release, '');
       await vi.waitFor(() => expect(isSettingUp(newId())).toBe(false), { timeout: 10_000 });
@@ -279,7 +305,7 @@ setTimeout(() => process.exit(9), 30000);`,
   });
 });
 
-describe('POST /api/worktrees for a coordinating session (work child spawn)', () => {
+describe('POST /api/worktrees for a coordinating session (dirigent child spawn)', () => {
   const create = (body: Record<string, unknown>) =>
     app.request('/api/worktrees', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const kidId = () => sessionIdFor({ target: 'repo', branch: 'feat/kid' });
@@ -291,7 +317,7 @@ describe('POST /api/worktrees for a coordinating session (work child spawn)', ()
   it('without the grant: refused, nothing made', async () => {
     const res = await create({ target: 'repo', branch: 'feat/kid', prompt: 'do it', parentId: sessionId() });
     expect(res.status).toBe(403);
-    expect(((await res.json()) as { error: string }).error).toContain('work coordinate --on');
+    expect(((await res.json()) as { error: string }).error).toContain('dirigent coordinate --on');
     expect(loadHistory().some((s) => s.branch === 'feat/kid')).toBe(false);
   });
 
@@ -302,7 +328,7 @@ describe('POST /api/worktrees for a coordinating session (work child spawn)', ()
     expect(parentOf(kidId())?.parentId).toBe(sessionId());
     const first = (ensurePty.mock.calls.at(-1) as unknown as [string, { initialPrompt: string }])[1].initialPrompt;
     expect(first).toBe(childBrief('repo · feat/x', 'Add the export'));
-    expect(first).toContain('work report');
+    expect(first).toContain('dirigent report');
   });
 
   it('never takes over a session that exists, and needs a branch and a task', async () => {
@@ -368,7 +394,7 @@ describe('POST /api/worktrees for a coordinating session (work child spawn)', ()
     for (let i = 0; i < MAX_CHILDREN; i++) await upsertSession('repo', false, `k${i}`, [path.join(tmpHome, `k${i}`)]);
     const res = await create({ target: 'repo', branch: 'feat/kid', prompt: 'x', parentId: sessionId() });
     expect(res.status).toBe(403);
-    expect(((await res.json()) as { error: string }).error).toContain('work child finish');
+    expect(((await res.json()) as { error: string }).error).toContain('dirigent child finish');
   });
 });
 

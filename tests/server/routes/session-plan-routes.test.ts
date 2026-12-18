@@ -22,7 +22,7 @@ import type { NotifyEvent } from '../../../src/core/api-types.js';
 import type { WorkConfig } from '../../../src/core/platform/config.js';
 import { parseGitDiff } from '../../../src/core/diff/diff-parse.js';
 
-/** A session's plan in work web: read it, comment, answer, send it back or approve it, and the critic's run. */
+/** A session's plan in dirigent web: read it, comment, answer, send it back or approve it, and the critic's run. */
 const NOW = '2026-12-09T10:00:00.000Z';
 
 let home: string;
@@ -69,7 +69,7 @@ function app(over: Partial<SessionPlanDeps> = {}) {
     broadcast: (event, data) => events.push({ event, data }),
     tell: async (sessionId, body) => {
       told.push({ id: sessionId, body });
-      return { delivered: typedNow };
+      return { delivery: typedNow ? ('typed' as const) : ('next-turn' as const) };
     },
     notify: (event) => void notified.push(event),
     config: () => config,
@@ -341,7 +341,7 @@ describe('your acts on it', () => {
     const { app: a } = app({
       tell: async () => {
         store((r) => addComment(r, { anchor: 'intent', body: 'one more, from another tab' }, 'user', NOW, 'tother'));
-        return { delivered: true };
+        return { delivery: 'typed' as const };
       },
     });
     await send(a, 'POST', url('/comment'), { anchor: 'intent', body: 'Why not a queue?' });
@@ -390,7 +390,7 @@ describe('your acts on it', () => {
       tell: async (sessionId, body) => {
         told.push({ id: sessionId, body });
         store((r) => submitRevision(r, examplePlan(), [], NOW)); // the agent submits revision 2 meanwhile
-        return { delivered: true };
+        return { delivery: 'typed' as const };
       },
     });
     const r = await send(a, 'POST', url('/approve'), { rev: 1 });
@@ -431,7 +431,7 @@ describe('your acts on it', () => {
       tell: async (sessionId, body) => {
         told.push({ id: sessionId, body });
         await new Promise<void>((resolve) => (release = resolve));
-        return { delivered: true };
+        return { delivery: 'typed' as const };
       },
     });
     await send(a, 'POST', url('/comment'), { anchor: 'intent', body: 'Why not a queue?' });
@@ -623,7 +623,7 @@ describe('the critic', () => {
     expect(held.calls).toHaveLength(2);
   });
 
-  it('at start, a run the last work web lost is said failed (interrupted); none is started', () => {
+  it('at start, a run the last dirigent web lost is said failed (interrupted); none is started', () => {
     submit();
     store((r) => setCritic(r, { rev: 1, status: 'running' }));
     expect(failInterruptedCritics()).toBe(1);
@@ -670,7 +670,7 @@ describe('a plan record this work cannot read (corrupt, or a newer work’s)', (
   });
 });
 
-describe('the critics a stopped work web missed', () => {
+describe('the critics a stopped dirigent web missed', () => {
   const live = (branch: string): WorktreeSession => ({
     target: 'api',
     branch,
@@ -709,7 +709,7 @@ describe('the critics a stopped work web missed', () => {
       return { answer: '{"doubts":[]}' };
     };
     const { startPendingCritics } = app({ critic });
-    expect(failInterruptedCritics()).toBe(1); // as work web does first: the lost run is said failed, not run again
+    expect(failInterruptedCritics()).toBe(1); // as dirigent web does first: the lost run is said failed, not run again
     expect(await startPendingCritics()).toBe(5);
     expect(branches.sort()).toEqual(waiting.map((s) => s.branch));
     expect(most).toBe(3);

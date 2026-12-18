@@ -6,6 +6,7 @@ import { agentsBySession } from '../../core/sessions/live-agents.js';
 import { liveAgents } from '../../core/agents/index.js';
 import { markAgentStopped, readStatus } from '../../core/status/session-status.js';
 import { NOTE_NUDGE } from '../../core/comments/pending-delivery.js';
+import { outcomeFromWire } from '../../core/comments/note-delivery.js';
 import { archivedRefusal, sendToSession, type SendDeps } from '../../core/sessions/session-control.js';
 import { legacyUnsafeCheck } from '../../core/sessions/legacy-unsafe-io.js';
 import type { AgentControlWire, BackgroundStopWire, LastReplyWire, ScreenWire, SendWire } from '../../core/api-types.js';
@@ -15,7 +16,7 @@ import { lastReplyOf } from '../../core/conversations/last-reply.js';
 
 /**
  * Driving a session from outside its terminal (session-control.ts), for
- * `work send / start / stop / screen` and anything else that asks:
+ * `dirigent send / start / stop / screen` and anything else that asks:
  *
  *   POST /api/sessions/:id/send         {text}         → SendWire
  *   POST /api/sessions/:id/agent/start  {force?}       → AgentControlWire (resumes its conversation)
@@ -50,8 +51,7 @@ function realDeps(app: Hono): ControlDeps {
         body: JSON.stringify({ side: 'general', status: 'published', body }),
       });
       if (!res.ok) throw new Error(`queueing the message failed (${res.status})`);
-      const delivery = ((await res.json().catch(() => null)) as { delivery?: unknown } | null)?.delivery;
-      return delivery === 'typed' || delivery === 'next-turn' ? delivery : null;
+      return outcomeFromWire(await res.json().catch(() => null));
     },
     hostRuns: peekPty,
     runningOutside: outside,
@@ -64,7 +64,7 @@ function realDeps(app: Hono): ControlDeps {
     },
     // From before --unsafe was retired (legacy-unsafe.ts; remove next release).
     stillUnsafe: legacyUnsafeCheck(ptyPids),
-    // `work stop`: recorded like a sleep, so the Terminal tab starts it again when opened.
+    // `dirigent stop`: recorded like a sleep, so the Terminal tab starts it again when opened.
     stop: async (id) => {
       await disposePty(id);
       await markAgentStopped(id).catch(() => {});
@@ -73,13 +73,13 @@ function realDeps(app: Hono): ControlDeps {
     lastReply: (id) => {
       const s = findSession(id);
       const agent = s ? agentOf(s) : null;
-      if (!s || !agent?.conversation) return { error: `work can't read ${agent?.name ?? 'its agent'}'s conversations yet` };
+      if (!s || !agent?.conversation) return { error: `Dirigent can't read ${agent?.name ?? 'its agent'}'s conversations yet` };
       return { text: lastReplyOf(agent.conversation.read(s, { last: 40 })) };
     },
     stopBackground: async (id) => {
       const s = findSession(id);
       const toolShell = s ? agentOf(s).live?.toolShell : undefined;
-      if (!s || !toolShell) return { error: `work can't tell ${s ? agentOf(s).name : 'its agent'}'s background commands apart yet` };
+      if (!s || !toolShell) return { error: `Dirigent can't tell ${s ? agentOf(s).name : 'its agent'}'s background commands apart yet` };
       return stopBackgroundWork(agentsBySession(liveAgents(), loadHistory()).get(id) ?? [], toolShell);
     },
   };
@@ -105,7 +105,7 @@ export function mountSessionControlRoutes(
     }));
     if (!r.ok) return c.json({ error: r.error }, r.status);
     opts.broadcast('sessions-changed', { ts: Date.now() });
-    return c.json({ how: r.how, sentAt: r.sentAt } satisfies SendWire);
+    return c.json({ how: r.how, ...(r.held ? { held: r.held } : {}), sentAt: r.sentAt } satisfies SendWire);
   });
 
   app.post('/api/sessions/:id/agent/start', async (c) => {

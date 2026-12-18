@@ -665,7 +665,7 @@ describe('submitting, in every mode', () => {
     expect(container.querySelector('.wd-review-in-doubt')).toBeNull();
   });
 
-  it('a submit a stopped work web left (shown stale): in doubt, never "Submitting…" for good — you say whether it went (#64 F001)', async () => {
+  it('a submit a stopped dirigent web left (shown stale): in doubt, never "Submitting…" for good — you say whether it went (#64 F001)', async () => {
     const left: PrReviewWire = {
       ...review,
       submitting: { at: '2026-11-02T10:00:00Z', pid: 9, event: 'approve', drafts: [{ id: 'd1', body: 'x' }], summary: null, stale: true },
@@ -673,7 +673,7 @@ describe('submitting, in every mode', () => {
     api.fetchReview.mockResolvedValue(left);
     api.settleReviewInDoubt.mockResolvedValue(review);
     await render();
-    expect(text('.wd-review-in-doubt')).toContain('work stopped while submitting it');
+    expect(text('.wd-review-in-doubt')).toContain('Dirigent stopped while submitting it');
     expect(container.textContent).not.toContain('Submitting…');
     for (const v of ['Comment', 'Request changes', 'Approve']) expect(verdict(v).disabled).toBe(true);
     await act(async () => button("It didn't").click());
@@ -682,7 +682,7 @@ describe('submitting, in every mode', () => {
     expect(container.querySelector('.wd-review-in-doubt')).toBeNull();
   });
 
-  it('a review left preparing by a work web that stopped: its button works again', async () => {
+  it('a review left preparing by a dirigent web that stopped: its button works again', async () => {
     const left: PrReviewWire = { ...review, status: 'running', at: '2020-01-01T00:00:00Z' };
     api.fetchReview.mockResolvedValue(left);
     await render();

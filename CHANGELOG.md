@@ -1,7 +1,31 @@
 # Changelog
 
 Notable changes per release. Releases up to 1.16.0 are described in the
-[GitHub Releases](https://github.com/moberghr/cli-work-tree-manager/releases).
+[GitHub Releases](https://github.com/moberghr/dirigent/releases).
+
+## Unreleased
+
+- **Homebrew says Dirigent too.** The desktop app is `brew install --cask moberghr/dirigent/dirigent` and the CLI `brew install moberghr/dirigent/dirigent-cli`. If you installed `work` or `work-desktop` from `moberghr/work-tree`, nothing to do: `brew upgrade` moves you to the new names.
+- **The desktop app is called Dirigent everywhere.** On a Mac the menu bar, "About", "Hide" and "Quit" said `work`, and the app in Applications was `work.app`. A new install is `Dirigent.app`; one you already have renames itself the first time it starts after this update, and opens again by itself. If you keep it in the Dock, it stays there. On Windows and Linux the Start menu shortcut and the launcher entry are named Dirigent too; an old one named `work` may be left beside it, and can be deleted.
+- **The About box says more (macOS).** The release's version (it showed "0.1.0" beside the real one), who made it, the licence, where to read more, and where your sessions and settings are kept.
+
+## 3.0.2 — 2026-12-17
+
+- **Dirigent no longer types into a message you are writing.** A note for a session (a comment, `dirigent send`, a child's report, the PR watch, a plan note, `continue` after a restart or an account switch) was typed into its terminal whenever its agent was idle. If you were halfway through a message there, your text was cut and sent joined with "Dirigent has new notes for you (…)". Now Dirigent types only when nobody has typed in that terminal for two seconds and its prompt is empty. It reads Claude Code's prompt box on screen, so its dim suggestion text doesn't count as a draft. Your keys are held while it types and go in right after its Enter, so nothing of yours is merged or sent with it. Otherwise the note waits: it goes in once you clear the prompt, or rides along with the message you send, however long that takes. The sender is told so: `dirigent send` and the plan tab say it is waiting for unsent text in the terminal, not "typed". Answering a permission prompt from the dashboard while a message of yours sits in that terminal is refused with the reason, because Enter there would send your message. **Restart the terminal host once after updating** (`dirigent pty-host --restart`; your sessions carry on): until then Dirigent types a note only when no terminal has the session open and its prompt is plainly empty, and holds it otherwise, and Allow / Deny from the dashboard works only while no terminal has that session open.
+- **Allow, Deny and question answers from the dashboard can no longer be changed by what you type in that terminal.** Dirigent checks the screen and presses the answer's keys as one step, holding your keys until it's done, and it won't answer while you are typing there. After a restart of the terminal host or a switch of account, a `continue` that waits for you to finish typing is said as queued, not as sent. A turn left to your own message after 30 minutes of a draft is said as left to you, not as failed. Both now show in Activity. So does a note that waited 10 minutes because Dirigent couldn't find the session's prompt on screen.
+- **A page that fails now says so, and leaves a trace.** The desktop app's window went black during a Move all sessions here, and only restarting the app brought it back, with nothing in any log to say why. Now an error while the page draws shows what failed and a Reload button instead of an empty window; the page's errors, and a terminal losing its GPU drawing (WebGL), are written to `~/.work/debug.log` with the page's route and the app's version; on macOS the app notices when the page's process ends (killed for memory, or crashed), writes it to `desktop.log` and reloads the page; the app also writes to `desktop.log` when the page stops answering for 15 seconds while the window is shown, and when it answers again; and every account switch (one session or all of them) writes which sessions it moves, from and to which account, and how each one went, including the answer to Claude Code's "This session belongs to another account", to `debug.log`.
+
+## 3.0.1 — 2026-12-16
+
+- **Switching a session to another login no longer stops it at Claude Code's "This session belongs to another account".** Claude Code asks this when a conversation started on one login is resumed on another. It asks as soon as the conversation resumes, with the cursor on Exit Claude Code, so the session just sat there and the turn the switch interrupted never carried on. A switch you ask for (one session, `dirigent account switch --all`, or Move all sessions here) now counts as your yes to carry the conversation over: Dirigent picks **Copy to <login> and continue** for that session, and only within ten minutes of the switch. Claude Code then carries on in a copy of the conversation on the new login, the original stays with the old one, and later restarts resume the copy. Dirigent never picks Exit or Change login. If the login on screen isn't the account it switched to, or the screen doesn't look exactly like that question, the session shows as needing you in the Inbox and Activity says why. The switch dialog says so when the two accounts are different logins.
+
+## 3.0.0 — 2026-12-16
+
+- **What waits for you is easier to see and to reach.** A session that needs you now has its own colour, coral, in the rail, the Inbox and the Sessions page, and the browser tab's icon shows how many wait. `Alt+I` goes to the next session that wants you and `Alt+Shift+I` to the one before, landing on the tab that holds the question; `Alt+O` goes back to the session you were in last; `Alt+H` hides the rail and the top bar so one session fills the window. The Sessions page lists what needs you first and sorts by any column you click. Pointing at a rail row shows what the session wants, with Allow and Deny on a permission prompt, in every view. An empty Inbox says so. The Sessions page and the Inbox fit a window 720 to 1,100 px wide. A sound when a session starts to need you is off by default: turn it on in the ? menu, per browser.
+- **A huge diff no longer eats the page.** A branch made from another branch that has since reached main showed all of main's commits as its own (2,482 files instead of 77 in one case); its diff is now taken from main. Whatever the base, the Diff tab draws at most 20,000 changed lines of a repo's files, and the rest wait for Load diff.
+- **A dashboard with many busy sessions is lighter.** A terminal in the deck that isn't shown now draws its output once a second instead of every frame, and at once when it is shown again.
+- **work is now called Dirigent.** A new name, logo and icon: the app's window, its top bar, the browser tab, the website and the README say Dirigent. The commands are now `dirigent` and `dg`; `work` and `wd` still run them, so scripts, hooks and habits keep working. Help, messages and the docs say `dirigent`. **Restart the terminal host once after updating** (`dirigent pty-host --restart`; your sessions carry on): a host from before the update lets a session's agent run `work child` and `work report` without asking but not `dirigent child` and `dirigent report`, so a session started by another one would stop at a permission prompt when it reports back. The npm package is now `@moberg_hr/dirigent`: `npm uninstall -g @moberg_hr/work-tree && npm install -g @moberg_hr/dirigent` moves you over; restart the host after that too, because sessions started before the move still call the old package's files for their hooks (status, and holding edits until a plan is approved) until their host restarts. The Homebrew formula keeps its name, and your settings and sessions stay in `~/.work`.
+- **An agent's `dirigent` is the one that started it.** An agent that typed `work …` ran whichever `work` came first on its PATH — on a Mac with an older Homebrew `work` before the app's, `work review session prepare` failed with "Unknown argument". Every agent Dirigent starts (new, restored, the Ctrl+K assistant, child sessions, `dirigent tree` in your terminal) now has its own `dirigent`, `dg`, `work` and `wd` first on its PATH: the app's `~/.work/bin`, or for an npm, Homebrew or checkout install, four small scripts in `~/.work/agent-bin`. Agents already running get it once the terminal host restarts (`dirigent pty-host --restart`).
 
 ## 2.28.1 — 2026-12-14
 
@@ -506,7 +530,7 @@ Notable changes per release. Releases up to 1.16.0 are described in the
 
 ## 2.10.0 – 2.21.0
 
-Described in the [GitHub Releases](https://github.com/moberghr/cli-work-tree-manager/releases);
+Described in the [GitHub Releases](https://github.com/moberghr/dirigent/releases);
 these shipped among them:
 
 - **Color your sessions.** Right-click a session in the rail → Color, and pick
@@ -863,7 +887,7 @@ these shipped among them:
   Fork's branch field, `fix login bug` becomes `fix-login-bug` as you type
   or paste; several spaces (and dashes around them) become one dash, and the
   cursor stays where you were typing.
-- A new README and [website](https://moberghr.github.io/cli-work-tree-manager/):
+- A new README and [website](https://moberghr.github.io/dirigent/):
   the app first, with every feature and what it does for you.
 
 ## 2.2.0 — 2026-10-15

@@ -24,7 +24,7 @@ export const RAIL_VIEWS: ReadonlyArray<{ value: RailView; label: string; title: 
 const VIEW_KEY = 'work-web:rail-view';
 
 /**
- * The view this browser last showed: Mine at first or when unreadable. Only what the rail paints first: work web's
+ * The view this browser last showed: Mine at first or when unreadable. Only what the rail paints first: dirigent web's
  * address changes with every start, so the pick that lasts is the server's (`RailLayout.view`, state.db).
  */
 export function readRailView(): RailView {
@@ -188,7 +188,7 @@ export function nestUnderCoordinators(groups: RailGroup<SessionSummary>[]): { gr
   return { groups: out, nest: { depth, kids } };
 }
 
-/** The rail's groups in a view, children under their coordinators: what the rail draws and what j/k walk before the rail has said what it shows. */
+/** The rail's groups in a view, children under their coordinators: what the rail draws and what Alt+J/K walk before the rail has said what it shows. */
 export function groupsForView(
   view: RailView,
   sessions: SessionSummary[],

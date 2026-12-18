@@ -158,10 +158,10 @@ describe('data-model mode (SC3)', () => {
 describe('what the agent is told', () => {
   const MODES: PlanMode[] = ['always', 'data-model'];
 
-  it('no plan: write it outside the folders, the format from `work plan schema`, `work plan submit`, then wait', () => {
+  it('no plan: write it outside the folders, the format from `dirigent plan schema`, `dirigent plan submit`, then wait', () => {
     const r = gateReason({ why: 'no-plan', dataModel: false }, 'always');
-    expect(r).toContain('`work plan schema`');
-    expect(r).toContain('`work plan submit <file>`');
+    expect(r).toContain('`dirigent plan schema`');
+    expect(r).toContain('`dirigent plan submit <file>`');
     expect(r).toContain('work-plan skill');
     expect(r).toContain('outside the session');
     expect(r).toContain('end your turn and wait');
@@ -173,17 +173,17 @@ describe('what the agent is told', () => {
     const r = gateReason({ why: 'in-review', dataModel: false }, 'always');
     expect(r).toContain('with the user');
     expect(r).toContain('end your turn and wait');
-    expect(r).toContain('`work plan submit <file>`');
-    expect(r).toContain('`work plan schema`');
+    expect(r).toContain('`dirigent plan submit <file>`');
+    expect(r).toContain('`dirigent plan schema`');
   });
 
   it('changes asked: read the comments, reply, revise, submit again', () => {
     const r = gateReason({ why: 'changes-asked', dataModel: false }, 'always');
     expect(r).toContain('asked for changes');
-    expect(r).toContain('`work plan status`');
+    expect(r).toContain('`dirigent plan status`');
     expect(r).toContain('reply in their threads');
-    expect(r).toContain('`work plan submit <file>`');
-    expect(r).toContain('`work plan schema`');
+    expect(r).toContain('`dirigent plan submit <file>`');
+    expect(r).toContain('`dirigent plan schema`');
   });
 
   it('in data-model mode: only data-model files are held, other files may be edited', () => {
@@ -196,7 +196,7 @@ describe('what the agent is told', () => {
 
   it('unreadable: the record cannot be read by this work, so wait and tell the user — no text of the record in it', () => {
     const r = gateReason({ why: 'unreadable', dataModel: false }, 'always');
-    expect(r).toContain('cannot be read by this version of work');
+    expect(r).toContain('cannot be read by this version of Dirigent');
     expect(r).toContain('tell the user');
     expect(r).toContain('Always');
   });
@@ -218,7 +218,7 @@ describe('the gate for one tool call (editGate)', () => {
   it('the global mode holds; refused with the reason', () => {
     const out = gate({ config: { plan: { mode: 'always' } } as unknown as WorkConfig });
     expect(out.allow).toBe(false);
-    expect(!out.allow && out.reason).toContain('`work plan submit <file>`');
+    expect(!out.allow && out.reason).toContain('`dirigent plan submit <file>`');
   });
 
   it("the repo's mode over the global one, the session's own over both", () => {
@@ -249,7 +249,7 @@ describe('the gate for one tool call (editGate)', () => {
   it("an unreadable record: the repo's or global mode holds (its own mode can't be seen), refused saying why", () => {
     expect(gate({ record: 'unreadable' })).toEqual({ allow: true }); // no mode set anywhere: off
     const out = gate({ record: 'unreadable', config: { plan: { modes: { api: 'always' } } } as unknown as WorkConfig });
-    expect(!out.allow && out.reason).toContain('cannot be read by this version of work');
+    expect(!out.allow && out.reason).toContain('cannot be read by this version of Dirigent');
   });
 
   it("a group session: the strictest of its repos' modes", () => {

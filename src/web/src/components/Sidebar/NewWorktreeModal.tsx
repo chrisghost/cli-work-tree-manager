@@ -7,6 +7,7 @@ import {
   fetchProjects,
   lookupPr,
   uploadPastedImage,
+  type CreateWorktreeRequest,
   type ProjectSummary,
 } from '../../api/panes.js';
 import { clipboardImages, imageMarker, imagesToSend, insertAt, withoutMarker, type PastedImage } from '../../state/pasted-images.js';
@@ -40,8 +41,6 @@ interface Props {
   page?: boolean;
   /** With `page`: whether it is the one on screen (it is hidden, not unmounted, when it isn't). */
   active?: boolean;
-  /** Told whenever Create is under way or has ended (the draft's rail row shows "initializing…"). */
-  onSubmittingChange?: (submitting: boolean) => void;
   /** Called with the new session id on successful create; `started` when
    *  Claude was started with the prompt (open its terminal). */
   onCreated: (sessionId: string, result?: { started?: 'started' | 'queued' | 'after-setup'; warnings?: string[] }) => void;
@@ -56,6 +55,11 @@ interface Props {
   findPr?: (ref: string, target?: string) => Promise<PrToStart>;
   /** Test seam; defaults to GET /api/accounts. */
   loadAccounts?: () => Promise<AccountsWire>;
+  /**
+   * work web passes this: Create hands the request over and the dialog closes at once; the creation goes on in the
+   * background and the rail shows it (state/creations.ts). Without it the dialog creates and waits, as it used to.
+   */
+  start?: (req: CreateWorktreeRequest) => void;
 }
 
 /** What a branch check means for what you're about to create; null when it's simply new. Pure. */
@@ -123,7 +127,6 @@ export function NewWorktreeModal({
   title = 'New worktree',
   page = false,
   active = true,
-  onSubmittingChange,
   onCreated,
   onClose,
   onManageRepos,
@@ -131,6 +134,7 @@ export function NewWorktreeModal({
   checkBranch = fetchBranchCheck,
   findPr = lookupPr,
   loadAccounts = fetchAccounts,
+  start,
 }: Props) {
   const [projects, setProjects] = useState<{
     singles: ProjectSummary[];
@@ -141,7 +145,7 @@ export function NewWorktreeModal({
   const [branchTyped, setBranchTyped] = useState<string | null>(initial?.branch ?? null);
   const [base, setBase] = useState(initial?.base ?? '');
   const [prompt, setPrompt] = useState(initial?.prompt ?? '');
-  // Images pasted into the prompt, `[Image #N]` where each went (as Claude Code shows them); kept by work web at once,
+  // Images pasted into the prompt, `[Image #N]` where each went (as Claude Code shows them); kept by dirigent web at once,
   // so the clipboard is yours again, until the session's agent starts and takes them in.
   const [images, setImages] = useState<PastedImage[]>([]);
   const imageCount = useRef(0);
@@ -185,7 +189,7 @@ export function NewWorktreeModal({
   };
   const imagesPending = images.some((i) => !i.id && !i.error && prompt.includes(imageMarker(i.n)));
   const [name, setName] = useState('');
-  // It may start and drive sessions of its own: ticking it is the grant (`work coordinate --on`).
+  // It may start and drive sessions of its own: ticking it is the grant (`dirigent coordinate --on`).
   const [coordinate, setCoordinate] = useState(false);
   const [more, setMore] = useState(!!initial?.base);
   // Claude accounts: a pick shows only when there is more than one (the default is preselected); with one, a link to add another.
@@ -279,11 +283,6 @@ export function NewWorktreeModal({
   // Created, but Claude didn't start: say so here, then let them go on.
   const [createdNoStart, setCreatedNoStart] = useState<{ id: string; reason: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const submittingChange = useRef(onSubmittingChange);
-  submittingChange.current = onSubmittingChange;
-  useEffect(() => {
-    submittingChange.current?.(submitting);
-  }, [submitting]);
   const [error, setError] = useState<string | null>(null);
   const firstFocusRef = useRef<HTMLSelectElement | HTMLInputElement | HTMLTextAreaElement | null>(null);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
@@ -333,7 +332,7 @@ export function NewWorktreeModal({
       setError('Pick a project.');
       return;
     }
-    // No branch: the project as it is, on its own checkout (`work tree <repo>`).
+    // No branch: the project as it is, on its own checkout (`dirigent tree <repo>`).
     if (!branch.trim() && isGroup) {
       setError(`${target} is a group: give it a branch (a group has no one checkout to open).`);
       return;
@@ -361,19 +360,27 @@ export function NewWorktreeModal({
       if (r?.free) finalBranch = r.free;
     }
     const toSend = imagesToSend(prompt, images);
+    const req: CreateWorktreeRequest = {
+      target: target.trim(),
+      branch: finalBranch,
+      base: base.trim() || undefined,
+      issueKey: initial?.issueKey,
+      prompt: toSend.prompt.trim() || undefined,
+      ...(toSend.ids.length && toSend.prompt.trim() ? { images: toSend.ids } : {}),
+      name: name.trim() || undefined,
+      // Only a pick other than the configured default is sent: without one the server uses the default.
+      account: otherAccount || undefined,
+      ...(coordinate ? { coordinate: true } : {}),
+    };
+    // In work web: the creation goes on in the rail, so there is nothing to wait for here. The session takes the kept images.
+    if (start) {
+      start(req);
+      created.current = true;
+      onClose();
+      return;
+    }
     try {
-      const res = await createWorktree({
-        target: target.trim(),
-        branch: finalBranch,
-        base: base.trim() || undefined,
-        issueKey: initial?.issueKey,
-        prompt: toSend.prompt.trim() || undefined,
-        ...(toSend.ids.length && toSend.prompt.trim() ? { images: toSend.ids } : {}),
-        name: name.trim() || undefined,
-        // Only a pick other than the configured default is sent: without one the server uses the default.
-        account: otherAccount || undefined,
-        ...(coordinate ? { coordinate: true } : {}),
-      });
+      const res = await createWorktree(req);
       created.current = true;
       if (res.startError) {
         setCreatedNoStart({ id: res.sessionId, reason: res.startError });

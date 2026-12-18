@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
 
 /**
- * `work web --demo` end to end: the built binary, the real SPA, the
+ * `dirigent web --demo` end to end: the built binary, the real SPA, the
  * simulated API. Run under an EMPTY home and assert afterwards that it
  * created no state there — the demo touches no repos, agents or ~/.work.
  */
@@ -18,8 +18,9 @@ let url: string;
 
 /** Ship lives in the session header's ⋯ menu. */
 /** Runs a command from the palette (Ctrl+Shift+P): the way to one with no key by default (only the leader's). */
+// A `Mod+` key (core/settings/keymap.ts) is ⌘ on a Mac, where Ctrl is a key of its own: press it as ControlOrMeta.
 async function runCommand(page: Page, title: string) {
-  await page.keyboard.press('Control+Shift+KeyP');
+  await page.keyboard.press('ControlOrMeta+Shift+KeyP');
   const palette = page.getByRole('dialog', { name: 'Run a command' });
   await palette.getByRole('combobox').fill(`>${title}`);
   await expect(palette.getByRole('option').first()).toContainText(title);
@@ -62,7 +63,7 @@ test.afterEach(async () => {
 test('the real dashboard runs on simulated data, and nothing real is touched', async ({ page }) => {
   await page.goto(`${url}#/inbox`);
   await expect(page.locator('.wd-inbox-rank-0 .wd-inbox-row')).toContainText('feat/invoice-export');
-  await expect(page).toHaveTitle(/\(\d+\) work/);
+  await expect(page).toHaveTitle(/\(\d+\) Dirigent/);
 
   // Answer the blocked agent in its (simulated) terminal.
   await page.locator('.wd-inbox-rank-0 .wd-inbox-row', { hasText: 'feat/invoice-export' }).click();
@@ -263,8 +264,7 @@ test('a permission prompt is answered from the inbox, showing the command it all
   // It leaves the Inbox (working is the rail's), which says what was allowed.
   await expect(page.locator('.wd-inbox-rank-0', { hasText: 'feat/invoice-export' })).toHaveCount(0);
   await expect(page.locator('.wd-inbox-rest')).toContainText(/\d+ working/);
-  await expect(page.locator('.wd-dash-rail-item', { hasText: 'feat/invoice-export' })).toHaveAttribute(
-    'title',
+  await expect(page.locator('.wd-dash-rail-item', { hasText: 'feat/invoice-export' })).toHaveAccessibleDescription(
     /Allowed Bash: npm test -- invoices/,
   );
 });
@@ -403,10 +403,11 @@ test('an approved, green PR comes back to the Inbox as ready to merge, and leave
   await expect(page.locator('.wd-inbox-rest')).toContainText('in review');
   await ready.getByRole('button', { name: 'Open' }).click();
   await expect(page.locator('.wd-session-strip .wd-pr-stage')).toHaveText('#209 · ready to merge');
-  // Its row on the left carries the PR (its pill when there is room, else a dot), which says which on hover.
+  // Its row on the left carries the PR (its pill when there is room, else a dot), named for a screen reader; the row's
+  // card says which on hover.
   await expect(
     page.locator('.wd-dash-rail-item', { hasText: 'feat/order-history' }).locator('.wd-rail-pr-marks > [role="link"]'),
-  ).toHaveAttribute('title', /#209 · ready to merge/);
+  ).toHaveAttribute('aria-label', /#209 · ready to merge/);
   await page.goto(`${url}#/inbox`);
   await expect(page.locator('.wd-inbox-item', { hasText: 'feat/order-history' })).toHaveCount(0);
   // Seen: out of the Inbox, but the rail still says it's yours to merge (the badge), and the waiting one says in review.
@@ -416,7 +417,7 @@ test('an approved, green PR comes back to the Inbox as ready to merge, and leave
 
 test('Welcome walks the first run: folders, repos inline, the tools, then New worktree', async ({ page }) => {
   await page.goto(`${url}#/welcome`);
-  await expect(page.getByRole('heading', { name: 'Welcome to work' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome to Dirigent' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Your repos' }).locator('.wd-repos-row').first()).toBeVisible();
   await expect(page.getByRole('region', { name: 'Tools' })).toContainText('Claude Code');
   await page.getByRole('region', { name: 'Start' }).getByRole('button', { name: 'New worktree' }).click();
@@ -427,7 +428,7 @@ test('keyboard: Ctrl+/ lists the shortcuts, Alt+N opens New worktree, and an ope
   page,
 }) => {
   await page.goto(`${url}#/sessions`);
-  await page.locator('body').press('Control+Slash');
+  await page.locator('body').press('ControlOrMeta+Slash');
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText('Ship (push, PR, merge)…');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Alt+n');
@@ -476,16 +477,16 @@ test('Issues has its own tab; Repos goes back to Start; the pages scroll when th
   await expect(page).toHaveURL(/#\/start$/);
 });
 
-test("Help in the top bar says which work runs, checks for updates, and opens What's new", async ({ page }) => {
+test("Help in the top bar says which Dirigent runs, checks for updates, and opens What's new", async ({ page }) => {
   await page.goto(`${url}#/sessions`);
-  await page.getByRole('button', { name: /^Help: work v2\.1\.0/ }).click();
+  await page.getByRole('button', { name: /^Help: Dirigent v2\.1\.0/ }).click();
   const panel = page.getByRole('dialog', { name: 'Help' });
-  await expect(panel).toContainText('work v2.1.0');
+  await expect(panel).toContainText('Dirigent v2.1.0');
   await panel.getByRole('button', { name: 'Check for updates' }).click();
-  await expect(panel).toContainText('You have the newest work (2.1.0).');
+  await expect(panel).toContainText('You have the newest Dirigent (2.1.0).');
   await panel.getByRole('button', { name: "What's new" }).click();
   const notes = page.getByRole('dialog', { name: "What's new" });
-  await expect(notes.getByRole('heading', { name: /work 2\.1\.0/ })).toBeVisible();
+  await expect(notes.getByRole('heading', { name: /Dirigent 2\.1\.0/ })).toBeVisible();
   await expect(notes).toContainText('Jira has its own tab again');
   await notes.getByRole('button', { name: 'Close' }).click();
   await expect(notes).toHaveCount(0);
@@ -553,7 +554,7 @@ test('Ctrl+K opens the assistant, which knows the tab you are on', async ({ page
   await page.goto(`${url}#/sessions`);
   const panel = page.locator('.wd-assistant');
   await expect(panel).toBeHidden();
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await expect(panel).toBeVisible();
   await expect(panel.locator('.wd-assistant-seeing')).toHaveText('sees: the Sessions tab');
   // It tells the server what is on screen (the prompt hook reads that), and
@@ -567,7 +568,7 @@ test('Ctrl+K opens the assistant, which knows the tab you are on', async ({ page
   await expect(panel.locator('.wd-assistant-seeing')).toHaveText('sees: the Inbox tab');
   await panel.locator('.xterm').click();
   // Ctrl+K again closes it — even with focus inside its terminal.
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await expect(panel).toBeHidden();
 });
 

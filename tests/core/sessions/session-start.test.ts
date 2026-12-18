@@ -158,7 +158,7 @@ describe('startSessionWithPrompt', () => {
     expect(run.state).toBe('failed');
     await until(() => changed.mock.calls.length > 0);
     const prompt = (ensurePty.mock.calls[0][1] as { initialPrompt: string }).initialPrompt;
-    expect(prompt.startsWith('go\n\nNote from work:')).toBe(true);
+    expect(prompt.startsWith('go\n\nNote from Dirigent:')).toBe(true);
     expect(prompt).toContain('web: exited with code 3');
     expect(prompt).toContain(setupLogFile(id));
   });
@@ -193,7 +193,7 @@ describe('startSessionWithPrompt', () => {
     expect(await startSessionWithPrompt(id, 'again')).toBe('started');
     expect(ensurePty).toHaveBeenLastCalledWith(id, { initialPrompt: 'again' });
 
-    // A new run clears it; a prompt that already says it (`work fork` adds it itself) is not told twice.
+    // A new run clears it; a prompt that already says it (`dirigent fork` adds it itself) is not told twice.
     const second = await setup(s, exitScript(100, 3));
     const prompt = `fork\n\n${setupFailureNote(second)!}`;
     expect(await startSessionWithPrompt(id, prompt)).toBe('started');
@@ -252,7 +252,7 @@ describe('startSessionWithPrompt', () => {
     expect(reports.errors()).toHaveLength(1);
     const notes = readStoreComments(id);
     expect(notes).toEqual([expect.objectContaining({ side: 'general', status: 'published', author: 'user' })]);
-    expect(notes[0].body.startsWith('fix the bug\n\nNote from work:')).toBe(true);
+    expect(notes[0].body.startsWith('fix the bug\n\nNote from Dirigent:')).toBe(true);
     expect(notes[0].body).toContain('web: exited with code 3');
     expect(changed).toHaveBeenCalledWith(id);
   });

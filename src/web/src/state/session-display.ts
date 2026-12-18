@@ -2,7 +2,7 @@ import type { SessionSummary } from '../api/client.js';
 import type { PrInfo } from '../api/panes.js';
 
 // The status vocabulary (Needs your input / Working / Idle / Stale, the age
-// sections) lives in core, shared with `work sessions`.
+// sections) lives in core, shared with `dirigent sessions`.
 export * from '../../../core/sessions/session-view.js';
 import { applyManualOrder } from '../../../core/rail/session-order.js';
 import { groupRail, type RailGroup, type RailLayout } from '../../../core/rail/rail-layout.js';
@@ -15,6 +15,15 @@ export function agentName(s: Pick<SessionSummary, 'agent'>): string {
 /** Whether work can do this with the session's agent (a row from before: what Claude could). */
 export function agentCan(s: Pick<SessionSummary, 'agent'>, what: keyof NonNullable<SessionSummary['agent']>['can']): boolean {
   return s.agent ? (s.agent.can[what] ?? false) : true;
+}
+
+/**
+ * Allow / Deny can answer its prompt from the dashboard (the Inbox's row, the rail's card): it asks for a permission
+ * whose tool call the hook recorded, its terminal runs in the PTY host (`POST …/answer` types there), and its agent can
+ * be answered that way. A question menu is never answered from here.
+ */
+export function canAnswerPrompt(s: Pick<SessionSummary, 'attention' | 'ptyStatus' | 'agent'>): boolean {
+  return s.attention?.state === 'needs_input' && !!s.attention.request && s.ptyStatus === 'running' && agentCan(s, 'answer');
 }
 
 /** The badge's pill: blue for a finished turn to review (Done's colour), pink for what waits on you on GitHub. */
@@ -30,7 +39,7 @@ export function isArchived(s: SessionSummary): boolean {
  * The rail's order: STABLE — by project, then most recently entered. It
  * deliberately ignores status: a list that reshuffles while you look at it
  * is a top complaint about these tools; urgency ordering is the Inbox's
- * and `n`'s job.
+ * and Alt+I's job.
  */
 export function stableSessionOrder(sessions: SessionSummary[]): SessionSummary[] {
   return [...sessions].sort(
