@@ -96,6 +96,8 @@ import { cycleWantsYou, waitingTab } from '../state/wants-you.js';
 import { lastSession, noteSessionShown } from '../state/recent-sessions.js';
 import { toggleFocusMode, useFocusMode } from '../state/focus-mode.js';
 import { NewWorktreeModal } from '../components/Sidebar/NewWorktreeModal.js';
+import { creationTitle, useCreations } from '../state/creations.js';
+import type { CreateWorktreeRequest } from '../api/panes.js';
 import { DeleteSessionModal } from '../components/Dashboard/DeleteSessionModal.js';
 import { ForkSessionModal } from '../components/Dashboard/ForkSessionModal.js';
 import { AddRepoDialog } from '../components/Dashboard/AddRepoDialog.js';
@@ -573,6 +575,36 @@ export function DashboardApp({
     [navigate, route.tab],
   );
 
+  // Worktrees made in the background: New worktree's Create hands the request over and closes (the rail shows each
+  // with a bar). Done: you are taken to its terminal when still where you were when you pressed Create — not pulled
+  // out of what you moved on to; there, a toast says it is ready.
+  const routeNow = useRef(route);
+  routeNow.current = route;
+  const creationStart = useRef(new Map<string, string>());
+  const { creations, start: startCreation } = useCreations({
+    onDone: (c, res) => {
+      const was = creationStart.current.get(c.opId);
+      creationStart.current.delete(c.opId);
+      const here = `${routeNow.current.tab}/${routeNow.current.sessionId ?? ''}`;
+      const name = creationTitle(c);
+      if (res.startError) showToast({ text: `Created ${name}, but Claude didn't start: ${res.startError}`, kind: 'error' });
+      else if (res.warnings?.length) showToast(withWarnings('Created', res.warnings));
+      else if (was !== here) showToast({ text: `Created ${name}: it is in the rail.` });
+      if (was === here || res.startError) openSession(res.sessionId, 'term');
+    },
+    onFail: (c, message) => {
+      creationStart.current.delete(c.opId);
+      showToast({ text: `Couldn't create ${creationTitle(c)}: ${message}`, kind: 'error' });
+    },
+  });
+  const startCreationHere = useCallback(
+    (req: CreateWorktreeRequest) => {
+      const opId = startCreation(req);
+      creationStart.current.set(opId, `${routeNow.current.tab}/${routeNow.current.sessionId ?? ''}`);
+    },
+    [startCreation],
+  );
+
   // The rail's drag order: shared by every window (state.db), applied at once here.
   const [sessionOrder, setSessionOrder] = useState<string[]>([]);
   useEffect(() => {
@@ -1046,6 +1078,7 @@ export function DashboardApp({
       <DashboardLayout
         dev={dev}
         route={route}
+        creating={creations}
         railFolded={route.tab === 'reviews' && !route.sessionId && reviewsRailFolded}
         focus={focusOn}
         sessions={sessions}
@@ -1105,6 +1138,7 @@ export function DashboardApp({
       {newOpen && (
         <NewWorktreeModal
           initial={newInitial ?? undefined}
+          start={startCreationHere}
           onCreated={(id, result) => {
             setNewOpen(false);
             setNewInitial(null);
