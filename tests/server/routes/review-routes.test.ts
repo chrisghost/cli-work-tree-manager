@@ -175,7 +175,7 @@ describe('review routes', () => {
     expect(submit).toHaveBeenCalledTimes(1);
   });
 
-  it('the claim is in the row: a second work web on the same state.db (the dev server) is refused while one submits', async () => {
+  it('the claim is in the row: a second dirigent web on the same state.db (the dev server) is refused while one submits', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const submit = vi.fn(async () => {
@@ -196,7 +196,7 @@ describe('review routes', () => {
     expect(one.rows.get('api#231')!.submitting).toBeUndefined();
   });
 
-  it('a claim left by a work web that stopped is taken as in doubt (it may have gone out), never just dropped', async () => {
+  it('a claim left by a dirigent web that stopped is taken as in doubt (it may have gone out), never just dropped', async () => {
     const { req, rows, submit } = setup({ alive: () => false });
     rows.set('api#231', {
       ...rows.get('api#231')!,
@@ -361,6 +361,17 @@ describe('review routes', () => {
     expect((await req('DELETE', '/api/reviews/web/1/drafts/d1')).status).toBe(404);
     expect((await req('POST', '/api/reviews/api/231')).status).toBe(200);
     expect(await (await req('POST', '/api/reviews/api/7')).json()).toEqual({ error: 'not open' });
+  });
+
+  it('edits a draft’s text (PUT {body}); an empty one is 400, a posted one 409, an unknown one or review 404', async () => {
+    const { req, rows } = setup();
+    expect((await req('PUT', '/api/reviews/api/231/drafts/d2', { body: ' Better words. ' })).status).toBe(200);
+    expect(rows.get('api#231')!.drafts.find((d) => d.id === 'd2')?.body).toBe('Better words.');
+    expect((await req('PUT', '/api/reviews/api/231/drafts/d2', { body: '' })).status).toBe(400);
+    expect((await req('PUT', '/api/reviews/api/231/drafts/zz', { body: 'x' })).status).toBe(404);
+    expect((await req('PUT', '/api/reviews/web/1/drafts/d1', { body: 'x' })).status).toBe(404);
+    rows.set('api#231', { ...rows.get('api#231')!, drafts: rows.get('api#231')!.drafts.map((d) => ({ ...d, state: 'posted' as const })) });
+    expect((await req('PUT', '/api/reviews/api/231/drafts/d1', { body: 'x' })).status).toBe(409);
   });
 
   it('settings: a project and a valid mode only', async () => {

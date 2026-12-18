@@ -10,7 +10,7 @@ import { atLeast, parseClaudeVersion, runVersion } from './version.js';
 
 /**
  * work keeps Claude Code up to date (asked for: "Update available! Run: brew upgrade claude-code — i don't want to run
- * it, work should keep it up to date"). Every so often work web asks npm for the newest Claude Code; when the one
+ * it, work should keep it up to date"). Every so often dirigent web asks npm for the newest Claude Code; when the one
  * installed is older, it runs the update the way it was installed — Homebrew's cask or formula, Claude's own installer
  * (`claude update`) or a global npm install — and then the sessions move onto it between turns (agent-restart.ts:
  * a running Claude keeps the binary it started with). The setting `claudeCode.autoUpdate` (on by default) turns it off.
@@ -25,7 +25,7 @@ export interface ClaudeInstall {
   kind: ClaudeInstallKind;
   /** The file `claude` really runs (links followed). */
   file: string;
-  /** How to update it; null for an install work doesn't know how to update. */
+  /** How to update it; null for an install Dirigent doesn't know how to update. */
   update: { cmd: string; args: string[] } | null;
 }
 
@@ -128,7 +128,7 @@ export async function keepClaudeUpdated(io: ToolUpdateIo = realToolUpdateIo()): 
   if (!latest) return { kind: 'cannot', why: "couldn't ask npm for the newest Claude Code" };
   if (atLeast(parseClaudeVersion(installed)!, parseClaudeVersion(latest)!)) return { kind: 'up-to-date', installed };
   if (!install.update)
-    return { kind: 'cannot', why: `Claude Code ${latest} is out, but work doesn't know how to update this install (${file})` };
+    return { kind: 'cannot', why: `Claude Code ${latest} is out, but Dirigent doesn't know how to update this install (${file})` };
   const tried = (io.tried ?? lastTried)();
   if (tried && tried.version === latest && now - tried.at < RETRY_SAME_MS) return { kind: 'waiting', installed, latest };
   (io.noteTried ?? noteTried)(latest, now);

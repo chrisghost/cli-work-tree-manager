@@ -30,7 +30,9 @@ const ACCOUNTS: AccountInfo[] = [
 ];
 
 /** A world of one session `s`, whose Claude is `running` in the host or not, `outside` it, `busy` or not. */
-function world(over: { s?: WorktreeSession | null; running?: boolean; outside?: boolean; busy?: boolean } = {}) {
+function world(
+  over: { s?: WorktreeSession | null; running?: boolean; outside?: boolean; busy?: boolean; carryOn?: AccountSwitchDeps['carryOn'] } = {},
+) {
   const w = {
     s: over.s === undefined ? session() : over.s,
     running: over.running ?? true,
@@ -38,6 +40,7 @@ function world(over: { s?: WorktreeSession | null; running?: boolean; outside?: 
     busy: over.busy ?? false,
     archiving: false,
     log: [] as string[],
+    debug: [] as string[],
     notes: [] as Array<[string, string]>,
     failMove: null as string | null,
     failRecord: null as string | null,
@@ -74,6 +77,8 @@ function world(over: { s?: WorktreeSession | null; running?: boolean; outside?: 
       if (w.failRestart && (w.failResumeOnAnyAccount || w.s?.account)) throw new Error(w.failRestart);
     },
     note: (id, text, level) => w.notes.push([level, text]),
+    log: (line) => w.debug.push(line),
+    ...(over.carryOn ? { carryOn: over.carryOn } : {}),
   };
   return { w, sw: createAccountSwitcher(deps) };
 }
@@ -165,6 +170,54 @@ describe('switchAccount', () => {
   it('busy but not running in the host: recorded, nothing interrupted', async () => {
     const { sw } = world({ busy: true, running: false });
     expect(await sw.switchAccount(ID, 'work')).toEqual({ ok: true, outcome: 'recorded', moved: 2 });
+  });
+});
+
+describe('the debug log (a black window after a move of all sessions left no trace of the switch)', () => {
+  it('a switch says its start (from, to, how) and how it ended', async () => {
+    const { w, sw } = world({ busy: true });
+    await sw.switchAccount(ID, 'work');
+    expect(w.debug[0]).toBe(
+      'account switch: api feat/x from default to work: starting (its agent runs in the PTY host: stopped and restarted)',
+    );
+    expect(w.debug.at(-1)).toBe('account switch: api feat/x to work: switched (2 entries moved), its turn interrupted');
+  });
+
+  it('not running: recorded for its next start, said so', async () => {
+    const { w, sw } = world({ running: false });
+    await sw.switchAccount(ID, 'work');
+    expect(w.debug[0]).toContain('not running: recorded for its next start');
+    expect(w.debug.at(-1)).toBe('account switch: api feat/x to work: recorded (2 entries moved)');
+  });
+
+  it('a refusal is said with its status and reason', async () => {
+    const { w, sw } = world();
+    await sw.switchAccount(ID, 'nobody');
+    expect(w.debug).toEqual([expect.stringMatching(/^account switch: api feat\/x to nobody: refused \(\d{3}\): /)]);
+  });
+
+  it('every Activity note goes to the log too, the owner question follow-up included', async () => {
+    let follow: (() => void) | null = null;
+    const done = new Promise<void>((r) => (follow = r));
+    const { w, sw } = world({
+      carryOn: async () => {
+        follow?.();
+        return { copied: true, continued: null };
+      },
+    });
+    await sw.switchAccount(ID, 'work');
+    await done;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(w.notes.length).toBeGreaterThan(1);
+    for (const [, text] of w.notes) expect(w.debug).toContainEqual(`account switch: api feat/x: ${text}`);
+    expect(w.debug.some((l) => l.includes('copy the conversation to the work login'))).toBe(true);
+  });
+
+  it('a failure note is marked warn', async () => {
+    const { w, sw } = world();
+    w.failMove = 'disk full';
+    await sw.switchAccount(ID, 'work');
+    expect(w.debug.some((l) => l.startsWith('account switch: api feat/x: warn: ') && l.includes('disk full'))).toBe(true);
   });
 });
 
@@ -344,11 +397,11 @@ describe('another Claude in its folders, an older PTY host (review W2, W4)', () 
       },
       hostRefusal: async () => {
         asked.push('host');
-        return 'the PTY host is from before Claude accounts: run `work pty-host --restart`';
+        return 'the PTY host is from before Claude accounts: run `dirigent pty-host --restart`';
       },
     };
     const r = await createAccountSwitcher(deps).switchAccount(ID, 'work');
-    expect(r).toMatchObject({ ok: false, status: 409, error: expect.stringContaining('work pty-host --restart') });
+    expect(r).toMatchObject({ ok: false, status: 409, error: expect.stringContaining('dirigent pty-host --restart') });
     expect(w.log).toEqual([]);
     expect(w.s?.account).toBeUndefined();
     // Not in the host: nothing to start there now, the account is recorded (the next start says it, ensurePty).
@@ -402,9 +455,11 @@ describe('accountSwitchNote: the Activity panel (review W6)', () => {
 
 /** Asked for: "when switching a Claude account for a session, send continue after the switch is done". */
 describe('the turn a switch interrupted is continued after it', () => {
-  const carrying = (over: Parameters<typeof world>[0] & { told?: boolean | Error } = {}) => {
+  const carrying = (over: Parameters<typeof world>[0] & { told?: boolean | Error; copied?: boolean } = {}) => {
     const { w } = world(over);
     const told: string[] = [];
+    const follows: string[] = [];
+    const consents: string[] = [];
     const since: number[] = [];
     let haltedAt = 0;
     const sw = createAccountSwitcher({
@@ -426,14 +481,18 @@ describe('the turn a switch interrupted is continued after it', () => {
         w.log.push('resume');
       },
       note: (_id, text, level) => w.notes.push([level, text]),
-      carryOn: async (id, from) => {
+      // The follow-up runs after every restart; only an interrupted turn is told to continue.
+      carryOn: async (id, from, { interrupted, to }) => {
+        follows.push(`${id} to ${to}${interrupted ? ' interrupted' : ''}`);
+        if (!interrupted) return { copied: !!over.copied, continued: null };
         told.push(`${id} after ${w.log.join(',')}`);
         since.push(from);
         if (over.told instanceof Error) throw over.told;
-        return over.told ?? true;
+        return { copied: !!over.copied, continued: over.told ?? true };
       },
+      consent: (id, to) => consents.push(`${id} to ${to}`),
     });
-    return { w, sw, told, since: () => since, haltedAt: () => haltedAt };
+    return { w, sw, told, follows, consents, since: () => since, haltedAt: () => haltedAt };
   };
   const settle = () => new Promise((r) => setTimeout(r, 0));
 
@@ -454,18 +513,54 @@ describe('the turn a switch interrupted is continued after it', () => {
   });
 
   // Asked for: "dont continue every session, just interrupted ones".
-  it('idle (its turn done, or ended on its limit): nothing is sent', async () => {
-    const { sw, told } = carrying();
+  it('idle (its turn done, or ended on its limit): nothing is sent; the follow-up still watches for the owner question', async () => {
+    const { sw, told, follows, consents } = carrying();
     expect(await sw.switchAccount(ID, 'work')).toEqual({ ok: true, outcome: 'switched', moved: 1 });
     await settle();
     expect(told).toEqual([]);
+    expect(follows).toEqual([`${ID} to work`]);
+    expect(consents).toEqual([`${ID} to work`]);
   });
 
-  it('not running in the host (recorded for its next start): nothing is sent', async () => {
-    const { sw, told } = carrying({ running: false });
+  it('not running in the host (recorded for its next start): nothing is sent, the say-so is given for its next start', async () => {
+    const { sw, told, follows, consents } = carrying({ running: false });
     expect(await sw.switchAccount(ID, 'work')).toMatchObject({ ok: true, outcome: 'recorded' });
     await settle();
     expect(told).toEqual([]);
+    expect(follows).toEqual([]);
+    expect(consents).toEqual([`${ID} to work`]);
+  });
+
+  it('a switch that fails gives no say-so', async () => {
+    const { w } = world({ busy: true });
+    const consents: string[] = [];
+    const sw = createAccountSwitcher({
+      session: (id) => (w.s && id === ID ? w.s : null),
+      beingArchived: () => false,
+      accounts: (s) => ({ list: ACCOUNTS, current: s.account ?? 'default' }),
+      switchFiles: async () => {
+        throw new Error('EBUSY');
+      },
+      record: async () => {},
+      hostRuns: () => true,
+      runningOutside: () => false,
+      busy: () => false,
+      halt: async () => 'halted',
+      resume: async () => {},
+      consent: (id, to) => consents.push(`${id} to ${to}`),
+    });
+    expect(await sw.switchAccount(ID, 'work')).toMatchObject({ ok: false });
+    expect(consents).toEqual([]);
+  });
+
+  it('the owner question answered: Activity says Dirigent chose Copy and why', async () => {
+    const { w, sw } = carrying({ busy: true, copied: true });
+    await sw.switchAccount(ID, 'work');
+    await settle();
+    expect(w.notes.slice(1)).toEqual([
+      ['action', expect.stringContaining('Dirigent answered "Copy … and continue" (you asked for the switch)')],
+      ['action', 'told it to continue'],
+    ]);
   });
 
   it('never ready, or the send failed: a warning in Activity, saying what to do', async () => {
@@ -479,7 +574,7 @@ describe('the turn a switch interrupted is continued after it', () => {
     expect(broken.w.notes.at(-1)).toEqual(['warn', "couldn't tell it to continue: queueing it failed (500)"]);
   });
 
-  it('without a carryOn (the CLI with no work web): as before, the answer says to tell it', async () => {
+  it('without a carryOn (the CLI with no dirigent web): as before, the answer says to tell it', async () => {
     const { w, sw } = world({ busy: true });
     expect(await sw.switchAccount(ID, 'work')).toEqual({ ok: true, outcome: 'switched', moved: 2, interrupted: true });
     expect(w.notes).toEqual([['action', expect.stringContaining(INTERRUPTED)]]);

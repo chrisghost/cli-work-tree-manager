@@ -66,7 +66,7 @@ describe('useDesktop (the app tells its window, the window asks the app)', () =>
     send({ appVersion: '2.0.2', state: 'checking' });
     expect(seen!.note).toBeNull();
     send({ appVersion: '2.0.2', state: 'current' });
-    expect(seen!.note).toBe('You have the newest work (2.0.2).');
+    expect(seen!.note).toBe('You have the newest Dirigent (2.0.2).');
   });
 
   it("a Check asked during a download is answered by the check, not by the download's progress", () => {
@@ -104,7 +104,7 @@ describe('desktopWire', () => {
     expect(desktopWire(server, null)).toBe(server);
     const v = desktopWire(server, { appVersion: '2.0.2', state: 'ready', target: '2.0.3' })!;
     expect(v).toMatchObject({ running: '2.0.2', install: 'desktop', available: { version: '2.0.3', how: 'restart' }, whatsNew: '2.0.0' });
-    // Before work web answered: the app alone.
+    // Before dirigent web answered: the app alone.
     expect(desktopWire(null, { appVersion: '2.0.2', state: 'current' })).toMatchObject({ running: '2.0.2', available: null });
   });
 });

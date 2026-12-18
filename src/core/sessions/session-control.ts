@@ -1,6 +1,8 @@
 import type { AgentState } from '../status/attention.js';
 import type { PermissionRequest, QuestionAnswer, SendHow, SessionQuestion } from '../api-types.js';
 import { stillUnsafeMessage, type LegacyUnsafe } from './legacy-unsafe.js';
+import type { NoteOutcome } from '../comments/note-delivery.js';
+import type { HeldWhy } from '../api-types.js';
 
 /**
  * Driving a session from outside its terminal — another Claude, a script,
@@ -20,7 +22,7 @@ export type { SendHow } from '../api-types.js';
 
 export interface SendDeps {
   /** Queue it as a published comment (the comment route), resolving to what that route did with it: typed into an idle host Claude, left for the end of its turn, or null (no host terminal). */
-  post: (id: string, body: string) => Promise<'typed' | 'next-turn' | null>;
+  post: (id: string, body: string) => Promise<NoteOutcome>;
   /** Its Claude runs in the PTY host. */
   hostRuns: (id: string) => boolean;
   /** Its Claude runs in a terminal outside work (seen in Claude Code's process files). */
@@ -36,14 +38,14 @@ export interface SendDeps {
 
 /**
  * Why an archived session can't be sent to, and how to bring it back: there is no `work restore`, and an agent told
- * only "restore it first" tried commands until `work tree` worked (reported). `work start <alias> <branch>` restores it
+ * only "restore it first" tried commands until `dirigent tree` worked (reported). `dirigent start <alias> <branch>` restores it
  * as it was — worktree, uncommitted work, conversation — and starts its agent in the background. Pure.
  */
 export function archivedRefusal(s: { target: string; branch: string }): string {
-  return `it is archived: \`work start ${s.target} ${s.branch}\` restores it (as it was, its conversation too) and starts it; then try again`;
+  return `it is archived: \`dirigent start ${s.target} ${s.branch}\` restores it (as it was, its conversation too) and starts it; then try again`;
 }
 
-export type SendResult = { ok: true; how: SendHow; sentAt: string } | { ok: false; status: 400 | 409 | 502; error: string };
+export type SendResult = { ok: true; how: SendHow; held?: HeldWhy; sentAt: string } | { ok: false; status: 400 | 409 | 502; error: string };
 
 export async function sendToSession(id: string, text: string, deps: SendDeps, opts: { now?: () => Date } = {}): Promise<SendResult> {
   const body = text.trim();
@@ -57,7 +59,8 @@ export async function sendToSession(id: string, text: string, deps: SendDeps, op
   const sentAt = (opts.now?.() ?? new Date()).toISOString();
   // What the comment route did, as it decided it — not a second look at the state.
   const delivered = await deps.post(id, body);
-  if (delivered) return { ok: true, how: delivered, sentAt };
+  if (delivered.delivery === 'held') return { ok: true, how: 'held', held: delivered.held, sentAt };
+  if (delivered.delivery) return { ok: true, how: delivered.delivery, sentAt };
   if (deps.hostRuns(id)) return { ok: true, how: 'next-turn', sentAt };
   if (deps.runningOutside(id)) return { ok: true, how: 'outside', sentAt };
   if (!(await deps.start(id)))
@@ -65,15 +68,26 @@ export async function sendToSession(id: string, text: string, deps: SendDeps, op
   return { ok: true, how: 'started', sentAt };
 }
 
+/** Why a message to an idle agent waits (`HeldWhy`), after "queued: ". */
+export const HELD_TEXT: Record<HeldWhy, string> = {
+  typing: 'someone is typing in its terminal; it goes in once they stop and its prompt is empty (or with what they send)',
+  draft: 'its prompt holds unsent text; it goes in once that is sent (it rides along) or cleared',
+  unreadable: "its prompt isn't on screen (a dialog or menu is open); it goes in once the prompt is back and empty",
+  'old-host':
+    "its PTY host is older than this Dirigent and can't see typing; it goes in once no terminal has it open and its prompt is empty, or with the next message sent there (`dirigent pty-host --restart` fixes this)",
+};
+
 /** What `how` means, in a line. */
-export function sendHowText(how: SendHow): string {
+export function sendHowText(how: SendHow, held?: HeldWhy): string {
   switch (how) {
     case 'typed':
       return 'sent: typed into its terminal';
+    case 'held':
+      return `queued: ${HELD_TEXT[held ?? 'draft']}`;
     case 'next-turn':
       return 'queued: it is working, so it gets this when the turn ends';
     case 'outside':
-      return 'queued: its Claude runs in a terminal outside work, and gets this on its next turn there';
+      return 'queued: its Claude runs in a terminal outside Dirigent, and gets this on its next turn there';
     case 'started':
       return 'sent: its Claude was started (resuming its conversation) with this as the first message';
   }
@@ -116,7 +130,7 @@ export async function waitForTurn(
   }
 }
 
-/** The permission prompt it is waiting on, if any (what `work answer` shows, and must send back). */
+/** The permission prompt it is waiting on, if any (what `dirigent answer` shows, and must send back). */
 export function pendingRequest(status: { state: AgentState; request?: PermissionRequest } | null): PermissionRequest | null {
   return status?.state === 'needs_input' && status.request ? status.request : null;
 }
@@ -130,7 +144,7 @@ export function parseDuration(text: string): number | null {
   return Math.round(n * (unit === 'h' ? 3_600_000 : unit === 'm' ? 60_000 : 1000));
 }
 
-/** The question menu it waits on, if any (what `work answer` shows, and must send back). */
+/** The question menu it waits on, if any (what `dirigent answer` shows, and must send back). */
 export function pendingQuestions(status: { state: AgentState; questions?: SessionQuestion[] } | null): SessionQuestion[] | null {
   return status?.state === 'needs_input' && status.questions?.length ? status.questions : null;
 }
@@ -180,7 +194,7 @@ export function checkAnswers(questions: SessionQuestion[], answers: unknown): An
   return { ok: true, answers: out };
 }
 
-/** The questions as `work answer` prints them: each with its numbered options. */
+/** The questions as `dirigent answer` prints them: each with its numbered options. */
 export function questionsText(questions: SessionQuestion[]): string {
   return questions
     .map((q, i) => {

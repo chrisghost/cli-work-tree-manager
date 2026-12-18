@@ -24,7 +24,7 @@ export const RAIL_VIEWS: ReadonlyArray<{ value: RailView; label: string; title: 
 const VIEW_KEY = 'work-web:rail-view';
 
 /**
- * The view this browser last showed: Mine at first or when unreadable. Only what the rail paints first: work web's
+ * The view this browser last showed: Mine at first or when unreadable. Only what the rail paints first: dirigent web's
  * address changes with every start, so the pick that lasts is the server's (`RailLayout.view`, state.db).
  */
 export function readRailView(): RailView {
@@ -54,7 +54,7 @@ const BUSY: ReadonlySet<DisplayKind> = new Set<DisplayKind>(['working', 'backgro
 
 /**
  * Which State heading a session is under: Snoozed whatever else is true of it (its row says `snoozed`); else Needs
- * you when its agent asks or you owe it something (the owed badge: a turn to review, replies, merge, CI — what the
+ * you when its agent asks or you owe it something (the owed badge: a turn to review, a plan to review, replies, merge, CI — what the
  * row's unseen mark says); else Working while its agent or work is at something; else Idle (one in review too).
  */
 export function stateGroupOf(s: SessionSummary, kind: DisplayKind = displayStatus(s)): StateGroup {
@@ -188,7 +188,7 @@ export function nestUnderCoordinators(groups: RailGroup<SessionSummary>[]): { gr
   return { groups: out, nest: { depth, kids } };
 }
 
-/** The rail's groups in a view, children under their coordinators: what the rail draws and what j/k walk before the rail has said what it shows. */
+/** The rail's groups in a view, children under their coordinators: what the rail draws and what Alt+J/K walk before the rail has said what it shows. */
 export function groupsForView(
   view: RailView,
   sessions: SessionSummary[],

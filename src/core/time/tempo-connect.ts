@@ -6,7 +6,7 @@ import type { TempoApi } from './tempo.js';
 
 /**
  * Setting Tempo up from the app (asked for: "why can't we set that token in the app? … we need to be able to onboard
- * this through app" — posting needed `TEMPO_API_TOKEN` in work web's environment, which the desktop app, started by
+ * this through app" — posting needed `TEMPO_API_TOKEN` in dirigent web's environment, which the desktop app, started by
  * the system, never had). Paste the token in the Time tab: your Jira account id is found by itself (`acli`, as the
  * Jira watch finds it) unless config names one, the two are tried against Tempo (your day read once), and only then
  * kept — the token in `~/.work/tempo-token.json`, readable by you alone (0600, as the Outlook sign-in's tokens in
@@ -78,7 +78,7 @@ export async function connectTempo(
       ok: false,
       needsAccountId: true,
       error:
-        "work couldn't find your Jira account id (acli isn't signed in to Jira). Paste it: it is the last part of your Jira profile's address (…/jira/people/<id>).",
+        "Dirigent couldn't find your Jira account id (acli isn't signed in to Jira). Paste it: it is the last part of your Jira profile's address (…/jira/people/<id>).",
     };
   try {
     await deps.client(cleaned.token).list(accountId, deps.today());

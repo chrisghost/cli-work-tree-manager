@@ -18,12 +18,12 @@ export const MAX_DRAFT = 20_000;
 const EVENTS = new Set<ReviewEvent>(['comment', 'approve', 'request-changes']);
 
 /**
- * A `running` review older than this is left over (work web stopped while preparing it): prepared again, and its
+ * A `running` review older than this is left over (dirigent web stopped while preparing it): prepared again, and its
  * button works. Past the AI step's 3 minutes and a fetch.
  */
 export const STALE_RUNNING_MS = 10 * 60_000;
 
-/** A review left `running` by a work web that stopped while preparing it. */
+/** A review left `running` by a dirigent web that stopped while preparing it. */
 export const isStaleRunning = (r: Pick<PrReviewWire, 'status' | 'at'>, now: Date): boolean =>
   r.status === 'running' && now.getTime() - Date.parse(r.at) > STALE_RUNNING_MS;
 
@@ -182,7 +182,7 @@ export function claimStale(
 }
 
 /**
- * A claim left over by a work web that stopped while submitting: what it was sending may have gone out, so it's in
+ * A claim left over by a dirigent web that stopped while submitting: what it was sending may have gone out, so it's in
  * doubt (all of it, perhaps only in part) for you to say — never just dropped (a retry would post it twice).
  */
 export function claimToDoubt(r: PrReviewWire, error: string): PrReviewWire {
@@ -199,7 +199,7 @@ export const shownDoubt = (r: PrReviewWire): PrReviewWire['inDoubt'] =>
   r.inDoubt ?? (r.submitting?.stale ? claimToDoubt(r, LEFT_OVER_SUBMIT).inDoubt : undefined);
 
 /** What a claim left over says once it's taken as in doubt. */
-export const LEFT_OVER_SUBMIT = 'work stopped while submitting it: it may have gone out';
+export const LEFT_OVER_SUBMIT = 'Dirigent stopped while submitting it: it may have gone out';
 
 /** Whose claims are left over: this process, when this machine booted, and whether a process still runs. */
 export interface ClaimOwner {
@@ -349,6 +349,26 @@ export function removeDraft(r: PrReviewWire, id: string): { review: PrReviewWire
     return { error: 'Fix it myself is taking it to a session: once that is done', status: 409 };
   // The id is kept as used: a later draft never takes it.
   return { review: { ...r, drafts: r.drafts.filter((x) => x.id !== id), lastDraft: lastDraftNumber(r) } };
+}
+
+/**
+ * A draft's text changed (yours or the AI step's; it stays whose it was): never one already posted, one a submit may
+ * have sent, or one Fix it myself is taking — as removing it. A reason when it can't be.
+ */
+export function editDraft(
+  r: PrReviewWire,
+  id: string,
+  body: unknown,
+): { review: PrReviewWire } | { error: string; status: 400 | 404 | 409 } {
+  const d = r.drafts.find((x) => x.id === id);
+  if (!d) return { error: 'no such draft', status: 404 };
+  if (d.state === 'posted') return { error: 'it was posted: it stays as a record', status: 409 };
+  if (heldIds(r).has(id)) return { error: 'a submit may have sent it: say whether it went out first', status: 409 };
+  if (fixClaimActive(r, new Date()) && r.fixing?.drafts.includes(id))
+    return { error: 'Fix it myself is taking it to a session: once that is done', status: 409 };
+  if (typeof body !== 'string' || !body.trim() || body.length > MAX_DRAFT)
+    return { error: 'the comment is empty or too long', status: 400 };
+  return { review: { ...r, drafts: r.drafts.map((x) => (x.id === id ? { ...x, body: body.trim() } : x)) } };
 }
 
 /**

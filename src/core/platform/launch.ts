@@ -3,6 +3,7 @@ import spawn from './spawn.js';
 import { detachHere } from './process.js';
 import { loadConfig } from './config.js';
 import { applyEnvDelta, hasEnvDelta, type EnvDelta } from './env-delta.js';
+import { ownWorkDirOnce, withOwnWorkFirst } from './own-work-path.js';
 import { buildAiLaunchArgs, type AiLaunchOpts, type AiToolSpec } from './ai-launcher.js';
 import { launchFor } from './batch-launch.js';
 
@@ -35,7 +36,7 @@ const JETBRAINS = /^(idea|rider|webstorm|pycharm|goland|clion|phpstorm|rubymine|
 const SUBLIME = /^(subl|sublime_text)$/i;
 
 /**
- * The arguments that open `folder` in `editor`, or a file in it at a line. An editor work doesn't know how to send
+ * The arguments that open `folder` in `editor`, or a file in it at a line. An editor Dirigent doesn't know how to send
  * to a line gets the file alone (it opens at the top); with no file, the folder, as before.
  */
 export function editorArgs(editor: string, folder: string, file?: { path: string; line?: number }): string[] {
@@ -169,10 +170,13 @@ export function openVSCode(dir: string): void {
 export function launchAi(cwd: string, tool: AiToolSpec, opts: AiLaunchOpts = {}, port?: number, agentEnv?: EnvDelta): void {
   const { cmd, args } = buildAiLaunchArgs(tool, opts);
   // This terminal's environment, with the session's account change over it (agent.launch.env) and its port.
-  const env =
+  // And this work's own `dirigent` first on PATH, so the plain `work …` the agent types is this work (own-work-path.ts).
+  const changed =
     hasEnvDelta(agentEnv) || port !== undefined
       ? { ...applyEnvDelta(process.env, agentEnv), ...(port !== undefined ? { PORT: String(port) } : {}) }
-      : undefined;
+      : process.env;
+  const ownFirst = withOwnWorkFirst(changed, ownWorkDirOnce());
+  const env = ownFirst === process.env ? undefined : ownFirst;
   const spawnOpts: Parameters<typeof spawn.sync>[2] =
     // The AI tool runs in this terminal: nothing to hide.
     env ? { cwd, stdio: 'inherit', windowsHide: false, env: env as NodeJS.ProcessEnv } : { cwd, stdio: 'inherit', windowsHide: false };

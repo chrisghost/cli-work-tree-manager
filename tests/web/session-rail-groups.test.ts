@@ -5,10 +5,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { SessionSummary } from '../../src/web/src/api/client.js';
 import type { RailLayout, SectionOp } from '../../src/core/rail/rail-layout.js';
 import { SessionRail } from '../../src/web/src/components/Dashboard/SessionRail.js';
+import { withKeyDispatcher } from './keyboard-dispatcher.js';
 import { colorSwatches, railMenuItems, sharedColor } from '../../src/web/src/state/rail-menu.js';
 import { OLDER_GROUP, railGroups } from '../../src/web/src/state/session-display.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+withKeyDispatcher();
 
 const now = new Date().toISOString();
 const old = new Date(Date.now() - 60 * 24 * 3600_000).toISOString();
@@ -143,16 +145,32 @@ describe('the rail in groups', () => {
     expect(p.onPlace).toHaveBeenLastCalledWith('a', { pinned: false, section: op.id });
   });
 
-  it('a colored row: a bar down its edge (its place in the rail unchanged), its name in the tooltip and for screen readers', () => {
+  it('a colored row: a bar down its edge (its place in the rail unchanged), its name in the card and for screen readers', () => {
     render({ layout: { ...LAYOUT, places: { ...LAYOUT.places, a: { color: 'orange' }, b: { section: 'x', color: 'blue' } } } });
     expect(shown()).toEqual(['# Pinned', 'feat/c', 'feat/old', '# Client X', 'feat/b', '# Waiting', '# Other', 'feat/a', 'feat/d']);
     const li = (branch: string) => row(branch).closest('li')!;
     expect(li('feat/a').className).toContain('wd-dash-rail-colored wd-tag-orange');
     expect(li('feat/b').className).toContain('wd-tag-blue');
     expect(li('feat/d').className).not.toContain('wd-dash-rail-colored');
-    expect(row('feat/a').title).toContain('Color: Orange');
     expect(row('feat/a').querySelector('.wd-visually-hidden')?.textContent).toBe('Color: Orange');
-    expect(row('feat/d').title).not.toContain('Color:');
+    const cardOf = (branch: string) => {
+      vi.useFakeTimers();
+      try {
+        act(() => {
+          row(branch).dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+          vi.advanceTimersByTime(400);
+        });
+        return document.querySelector('.wd-rail-card')!.textContent!;
+      } finally {
+        act(() => {
+          row(branch).dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+          vi.advanceTimersByTime(400);
+        });
+        vi.useRealTimers();
+      }
+    };
+    expect(cardOf('feat/a')).toContain('Color: Orange');
+    expect(cardOf('feat/d')).not.toContain('Color:');
   });
 
   it('right-click → Color: a swatch colors the row, No color takes it off', () => {

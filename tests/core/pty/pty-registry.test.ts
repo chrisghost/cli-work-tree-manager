@@ -747,7 +747,7 @@ describe('halt / resume', () => {
     expect(spawned).toHaveLength(1);
   });
 
-  it('with no resume within the timeout it starts again on its OLD spec, so a work web that died leaves no dead session', async () => {
+  it('with no resume within the timeout it starts again on its OLD spec, so a dirigent web that died leaves no dead session', async () => {
     vi.useFakeTimers();
     const reg = makeRegistry(() => true);
     reg.spawn('s', spec());
@@ -1103,7 +1103,7 @@ describe('attaching at a size (terminal-rendering.md, "Resizing and attaching at
 });
 
 describe('the grid an agent starts at', () => {
-  it('a start that states one (the tab it is started for, `work attach`) starts at it', () => {
+  it('a start that states one (the tab it is started for, `dirigent attach`) starts at it', () => {
     const reg = makeRegistry();
     reg.spawn('a', { cwd: '/x', tool, cols: 140, rows: 40 });
     expect(spawned[0].spec).toMatchObject({ cols: 140, rows: 40 });
@@ -1774,7 +1774,7 @@ describe('reattaching where it left off (terminal-rendering.md, "Reattach where 
       expect(f.replays[1].data).toBe(f.pty.screen);
     });
 
-    it('`work attach` (screen-only catch-ups) is sent a screen', async () => {
+    it('`dirigent attach` (screen-only catch-ups) is sent a screen', async () => {
       const f = await fallenBehind({ screenOnlyCatchUp: true });
       f.pty.emit('missed');
       await f.catchUp();
@@ -1880,7 +1880,7 @@ describe('a screen that cannot be taken (the screen copy failed: null, logged)',
     });
   });
 
-  it('`work attach` (screen-only catch-ups, never resumes) is sent no replay at all: its screen is kept', async () => {
+  it('`dirigent attach` (screen-only catch-ups, never resumes) is sent no replay at all: its screen is kept', async () => {
     await reporting(async () => {
       const { replays } = await caughtUpWithNoScreen({ screenOnlyCatchUp: true });
       expect(replays).toEqual([]);
@@ -1974,5 +1974,56 @@ describe('what an agent started ends with it (reported: `dotnet run` a Claude st
     spawned[0].pty.exit(0);
     await done; // no listing, no wait
     expect(spawned[0].pty.disposed).toBe(true);
+  });
+});
+
+/**
+ * Reported: an agent typed `work review session prepare` and ran Homebrew's older `work`, first on its PATH, which
+ * knew no such command. Every agent the host starts gets THIS work's folder first (platform/own-work-path.ts).
+ */
+describe("this work's own folder first on an agent's PATH", () => {
+  const sep = path.delimiter;
+  const own = (d: string | null) =>
+    new PtyRegistry({
+      spawner,
+      hasConversation: () => false,
+      sessionsPath,
+      cwdExists: () => true,
+      keepEnvNames: () => [],
+      ownWorkDir: () => d,
+    });
+  const pathOf = (env?: Record<string, string>) => env?.PATH ?? env?.Path;
+
+  it("a spawn from a shell: the folder first, the shell's PATH after it in order", () => {
+    own('/own/bin').spawn('a', { cwd: '/x', tool, env: { PATH: ['/opt/homebrew/bin', '/usr/bin'].join(sep), JAVA_HOME: '/jdk' } });
+    expect(spawned[0].spec.env).toMatchObject({ PATH: ['/own/bin', '/opt/homebrew/bin', '/usr/bin'].join(sep), JAVA_HOME: '/jdk' });
+  });
+
+  it("a spawn with no shell (a restore, the Terminal tab): the host's own environment, the folder first", async () => {
+    const first = own('/own/bin');
+    first.spawn('a', { cwd: '/x', tool });
+    expect(pathOf(spawned[0].spec.env)?.split(sep)[0]).toBe('/own/bin');
+    await first.flush();
+    first.disposeAllKeepingState();
+    const second = own('/own/bin');
+    await second.restore();
+    expect(pathOf(spawned[1].spec.env)?.split(sep)[0]).toBe('/own/bin');
+    expect(
+      pathOf(spawned[1].spec.env)
+        ?.split(sep)
+        .filter((d) => d === '/own/bin'),
+    ).toHaveLength(1);
+  });
+
+  it('already first: kept as it is', () => {
+    const reg = own('/own/bin');
+    const PATH = ['/own/bin', '/usr/bin'].join(sep);
+    reg.spawn('a', { cwd: '/x', tool, env: { PATH } });
+    expect(spawned[0].spec.env?.PATH).toBe(PATH);
+  });
+
+  it('no folder (run from TypeScript): the env as it was', () => {
+    own(null).spawn('a', { cwd: '/x', tool, env: { PATH: '/usr/bin' } });
+    expect(spawned[0].spec.env).toEqual({ PATH: '/usr/bin' });
   });
 });

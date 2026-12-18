@@ -46,7 +46,7 @@ async function printStatus(): Promise<void> {
 
 export const ptyHostCommand: CommandModule = {
   command: 'pty-host',
-  describe: false, // internal — started on demand by `work web` / `work attach`
+  describe: false, // internal — started on demand by `dirigent web` / `dirigent attach`
   builder: (yargs) =>
     yargs
       .option('stop', { type: 'boolean', default: false, describe: 'Stop the PTY host (sessions restore on next start).' })
@@ -55,7 +55,7 @@ export const ptyHostCommand: CommandModule = {
       .option('force', {
         type: 'boolean',
         default: false,
-        describe: "With --stop/--restart: also stop a host that doesn't answer (hung), once it proves to be work's PTY host.",
+        describe: "With --stop/--restart: also stop a host that doesn't answer (hung), once it proves to be Dirigent's PTY host.",
       }),
   handler: async (argv) => {
     if (argv.status) {
@@ -71,7 +71,7 @@ export const ptyHostCommand: CommandModule = {
             'not-running': 'No PTY host running.',
             'stale-file': 'No PTY host running (removed a stale discovery file; nothing was killed).',
             unresponsive: argv.force
-              ? "The PTY host is not responding, and its process doesn't look like work's PTY host: nothing was stopped."
+              ? "The PTY host is not responding, and its process doesn't look like Dirigent's PTY host: nothing was stopped."
               : 'The PTY host is not responding (busy, or hung). Nothing was stopped — try again in a moment, or add --force to stop a hung one.',
             failed: 'Could not stop the PTY host.',
           }[outcome],
@@ -118,7 +118,7 @@ export const ptyHostCommand: CommandModule = {
       // the discovery file and reads the saved list in the same tick,
       // before any request is served — so a client spawning a session
       // can't overwrite the list first (which lost every other saved
-      // session), and a racing `work remove` waits for the restore.
+      // session), and a racing `dirigent remove` waits for the restore.
       return startPtyHost();
     });
     if (!handle) {

@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '../../src/web/src/api/client.js';
 import type { PrInfo } from '../../src/web/src/api/panes.js';
 import { displayStatus } from '../../src/web/src/state/session-display.js';
-import { RAIL_PR_MARKS, railCard, railName, railPrMarks, railPrsText, railStatus, railTime } from '../../src/web/src/state/rail-row.js';
+import {
+  RAIL_PR_MARKS,
+  placeRailCard,
+  railCard,
+  railName,
+  railPillsFit,
+  railPrMarks,
+  railPrsText,
+  railStatus,
+  railTime,
+} from '../../src/web/src/state/rail-row.js';
 
 const NOW = Date.parse('2026-11-25T12:00:00Z');
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -196,6 +206,30 @@ describe('railPrMarks: a dot per PR, at most five, then +N', () => {
   });
 });
 
+describe('railPillsFit: numbered pills only when every one fits and the row’s text stays whole', () => {
+  it('fits when the text’s spare room plus what the dots take covers the pills', () => {
+    expect(railPillsFit({ slack: 40, current: 20, pills: 60 })).toBe(true);
+    expect(railPillsFit({ slack: 39, current: 20, pills: 60 })).toBe(false);
+  });
+
+  it('showing pills: they stay while the text is whole, go once it would be cut', () => {
+    expect(railPillsFit({ slack: 0, current: 60, pills: 60 })).toBe(true);
+    expect(railPillsFit({ slack: -1, current: 60, pills: 60 })).toBe(false);
+  });
+
+  it('nothing measured: dots', () => {
+    expect(railPillsFit({ slack: 0, current: 0, pills: 0 })).toBe(false);
+  });
+
+  it('each mark carries its pill: the number, its stage, a draft the watch hasn’t seen', () => {
+    const { shown } = railPrMarks(session(), [listed(41), listed(42, true)]);
+    expect(shown.map((m) => [m.number, m.kind, m.draft])).toEqual([
+      ['#41', null, false],
+      ['#42', null, true],
+    ]);
+  });
+});
+
 describe('railCard: what a Project row’s card says', () => {
   it('the name whole, the project and branch, the state with its agent’s last line', () => {
     const s = session({ attention: attention('working', 4, { summary: 'running the tests' }) });
@@ -221,5 +255,53 @@ describe('railCard: what a Project row’s card says', () => {
     expect(card.prs[0]).toMatchObject({ label: 'api #1', title: null, stage: 'waiting for review', tone: 'plain' });
     expect(card.prs[1]).toMatchObject({ label: 'api #2', title: listed(2).title });
     expect(card.prs[7]).toMatchObject({ label: 'api #99', title: listed(99).title, stage: 'draft', tone: 'draft' });
+  });
+
+  it('a PR is a link: the card opens it', () => {
+    const s = session();
+    expect(railCard(s, displayStatus(s, NOW), [listed(7)]).prs[0].url).toBe(listed(7).url);
+  });
+
+  it('a permission prompt: what it asks, on the cue, answerable as from the Inbox when its agent runs in the PTY host', () => {
+    const request = { tool: 'Bash', detail: 'npm test -- invoices' };
+    const s = session({ attention: attention('needs_input', 2, { request }), ptyStatus: 'running' });
+    const card = railCard(s, displayStatus(s, NOW), []);
+    expect(card).toMatchObject({ cue: true, request, answerable: true });
+    // Its terminal not in the host, or an agent that can't be answered so: what it asks, no buttons.
+    const away = session({ attention: attention('needs_input', 2, { request }), ptyStatus: 'idle' });
+    expect(railCard(away, displayStatus(away, NOW), [])).toMatchObject({ cue: true, request, answerable: false });
+    const other = { ...s, agent: { can: { answer: false } } } as unknown as SessionSummary;
+    expect(railCard(other, displayStatus(other, NOW), []).answerable).toBe(false);
+  });
+
+  it('the cue only for what waits for you: a question menu has no request, a snoozed one and a working one no cue', () => {
+    const menu = session({ attention: attention('needs_input', 2), ptyStatus: 'running' });
+    expect(railCard(menu, displayStatus(menu, NOW), [])).toMatchObject({ cue: true, request: null, answerable: false });
+    const snoozed = session({ attention: attention('needs_input', 2), snoozed: { until: null } });
+    expect(railCard(snoozed, displayStatus(snoozed, NOW), []).cue).toBe(false);
+    const working = session({ attention: attention('working', 2, { request: { tool: 'Bash', detail: 'ls' } }), ptyStatus: 'running' });
+    expect(railCard(working, displayStatus(working, NOW), [])).toMatchObject({ cue: false, request: null, answerable: false });
+  });
+});
+
+describe('placeRailCard: never on its row', () => {
+  const rail = { top: 0, bottom: 900, left: 0, right: 280 };
+  const row = (top: number) => ({ top, bottom: top + 40, left: 0, right: 280 });
+  const card = { width: 300, height: 200 };
+
+  it('right of the rail at its row’s top, the gap bridged', () => {
+    expect(placeRailCard(row(100), rail, card, { width: 1440, height: 900 }, 8)).toEqual({ x: 288, y: 100, side: 'right', bridge: 8 });
+  });
+
+  it('moved up to stay in the window at the bottom, and never above its top', () => {
+    expect(placeRailCard(row(800), rail, card, { width: 1440, height: 900 }, 8).y).toBe(692);
+    expect(placeRailCard(row(-20), rail, card, { width: 1440, height: 900 }, 8).y).toBe(8);
+  });
+
+  it('no room right of the rail (the narrow drawer): under the row, else over it, inside the window’s sides', () => {
+    const narrow = { width: 400, height: 900 };
+    const wide = { top: 0, bottom: 900, left: 0, right: 380 };
+    expect(placeRailCard({ ...row(100), right: 380 }, wide, card, narrow, 8)).toEqual({ x: 8, y: 148, side: 'below', bridge: 0 });
+    expect(placeRailCard({ ...row(800), right: 380 }, wide, card, narrow, 8)).toEqual({ x: 8, y: 592, side: 'above', bridge: 0 });
   });
 });
