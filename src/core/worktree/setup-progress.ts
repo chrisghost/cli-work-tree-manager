@@ -14,6 +14,10 @@ export type { SetupProgress };
 /** A repo starting: core reports `[alias] (folder):` as a step (setupGroupWorktree). */
 const REPO_STEP = /^\[([^\]]+)\] \(/;
 const FETCHING = /^Fetching (\d+) repos/;
+/** A repo fetched (or not): core reports `Fetched <alias> (k of N)` as each lands, in any order. */
+const FETCH_LANDED = /^(?:Fetched|Could not fetch) \S+ \((\d+) of (\d+)\)/;
+/** A repo's worktree is made (setupGroupWorktree): `<alias> ready (k of N)`. The bar counts these, nothing else. */
+const REPO_READY = /^(\S+) ready \((\d+) of (\d+)\)$/;
 const CREATING = /^Creating (group worktree|session folder): (.+)$/;
 const CREATED_WORKTREE = /^Created worktree: (.+)$/;
 const DONE = /^(Fetched |Created new branch|Using existing|Tracking remote|Copied |.* imports \d+ repo)/;
@@ -33,6 +37,8 @@ export class SetupProgressTracker {
   private text: string;
   private current: string | undefined;
   private finished = 0;
+  /** Repos whose turn has come (a repo the project does not list still counts). */
+  private begun = 0;
   private log: SetupLogLine[] = [];
   private readonly aliases: string[];
 
@@ -56,7 +62,7 @@ export class SetupProgressTracker {
     if (!line || SKIP.test(line)) return;
     const repo = REPO_STEP.exec(line);
     if (repo) {
-      if (this.current) this.finished++;
+      this.begun++;
       this.current = repo[1];
       this.text = `Creating worktree for ${repo[1]}`;
       this.add('step', repo[1]);
@@ -66,6 +72,19 @@ export class SetupProgressTracker {
     if (creating) {
       this.text = `Creating ${creating[1]} ${creating[2]}`;
       this.add('info', this.text);
+      return;
+    }
+    const ready = REPO_READY.exec(line);
+    if (ready) {
+      this.finished = Number(ready[2]);
+      this.current = undefined;
+      if (this.finished >= Math.max(this.aliases.length, Number(ready[3]))) this.text = 'Finishing up';
+      return this.add('done', line);
+    }
+    const landed = FETCH_LANDED.exec(line);
+    if (landed) {
+      this.text = `Fetching repos from their remotes (${landed[1]} of ${landed[2]})`;
+      this.add(line.startsWith('Could not') ? 'warn' : 'done', line);
       return;
     }
     const fetching = FETCHING.exec(line);
@@ -84,10 +103,11 @@ export class SetupProgressTracker {
     return {
       text: this.text,
       log: this.log.slice(-LOG_KEPT),
-      ...(group
+      // No count before the first repo's turn: the fetch (all repos at once) and the preparing have none to give.
+      ...(group && this.begun > 0
         ? {
             done: this.finished,
-            total: Math.max(this.aliases.length, this.finished + (this.current ? 1 : 0)),
+            total: Math.max(this.aliases.length, this.begun, this.finished),
             ...(this.current ? { current: this.current } : {}),
           }
         : {}),
