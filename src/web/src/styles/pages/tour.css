@@ -29,9 +29,12 @@
   border: 1px solid var(--border);
   border-top: 3px solid var(--accent);
   border-radius: var(--radius-lg);
-  background: var(--bg);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
   color: var(--fg);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--shadow-md);
+  animation: wd-menu-in var(--dur-1) var(--ease-out);
 }
 .wd-tour-count {
   margin: 0;
@@ -72,7 +75,7 @@
   background: var(--bg);
   color: var(--fg);
   font-size: var(--text-md);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-md);
 }
 @media (prefers-reduced-motion: reduce) {
   .wd-tour-spot {

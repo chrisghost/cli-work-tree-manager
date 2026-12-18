@@ -1,7 +1,8 @@
 import { keyLabel, useKeymap, withKey } from '../../state/keyboard.js';
 import type { DashboardRoute } from '../../state/dashboard-route.js';
 import { ThemeMenu } from '../ThemeMenu.js';
-import { Badge, Button, Tab } from '../../ui/index.js';
+import { useRef } from 'react';
+import { Badge, Button, Tab, useThumb } from '../../ui/index.js';
 import { Mark } from './Mark.js';
 
 interface Props {
@@ -83,6 +84,8 @@ export function TopNav({
   useKeymap(); // the Ask button names its key as bound (none: no hint)
   const askKey = keyLabel('ask');
   const current = TAB_OF[active] ?? active;
+  const strip = useRef<HTMLUListElement>(null);
+  useThumb(strip, '.wd-dash-tab-active');
   return (
     <nav className="wd-dash-topnav" role="navigation" aria-label="Dashboard">
       {onToggleRail && (
@@ -109,10 +112,11 @@ export function TopNav({
           DEV
         </span>
       )}
-      <ul className="wd-dash-tabs" role="tablist">
+      <ul ref={strip} className="wd-dash-tabs wd-tab-strip" role="tablist">
         {TABS.map((t) => (
           <li key={t.key}>
             <Tab
+              pill
               active={current === t.key}
               className={'wd-dash-tab' + (current === t.key ? ' wd-dash-tab-active' : '')}
               title={`${t.label}  (press g ${t.hotkey})`}
