@@ -7,6 +7,7 @@ import { SIDE_PANE_SPEC, SidePane } from './SidePane.js';
 import { useSessionShown } from '../../hooks/use-shown-file.js';
 import { ResizeDivider, useResizableSize } from '../Layout/ResizeDivider.js';
 import { Button } from '../../ui/index.js';
+import { MicIcon, SidebarRightIcon } from '../../ui/icons.js';
 import { reviewTabMeta } from '../../state/review-view.js';
 import { planTabMeta } from '../../state/plan/header.js';
 import { openSessionPane, showSessionFile } from '../../api/client.js';
@@ -266,37 +267,37 @@ export function SessionDetail({
         )}
         {!isArchived(session) && besideTab && (
           <Button
-            variant="link"
-            tone="muted"
+            size="sm"
             className="wd-session-beside"
             title="Show it in the pane beside the terminal"
             onClick={() => void putBeside(besideTab)}
           >
-            Beside the terminal ⇥
+            <SidebarRightIcon />
+            Beside the terminal
           </Button>
         )}
         {!isArchived(session) && subTab === 'term' && (
           // Its terminal's dictation box (DictationBox, opened by PtyView): speak, fix, Enter.
           <Button
-            variant="link"
-            tone="muted"
+            size="sm"
             className="wd-session-dictate"
             data-tour="dictate"
             title={`Dictate into its terminal (${dictationShortcutText(platformOf(navigator.userAgent) === 'mac')})`}
             onClick={() => requestDictation(session.id)}
           >
-            🎤 Dictate
+            <MicIcon />
+            Dictate
           </Button>
         )}
         {!isArchived(session) && subTab === 'term' && !pane && (
           <Button
-            variant="link"
-            tone="muted"
+            size="sm"
             className="wd-session-beside"
             title="Open a pane beside the terminal: the Diff, Code or Review"
             onClick={() => void putBeside('diff')}
           >
-            Open side pane ⇥
+            <SidebarRightIcon />
+            Open side pane
           </Button>
         )}
       </nav>
