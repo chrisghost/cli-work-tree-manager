@@ -26,10 +26,10 @@ export function creationTitle(c: Pick<Creation, 'target' | 'branch'>): string {
   return c.branch ? `${c.target} · ${c.branch}` : c.target;
 }
 
-/** The headline under the name: "Creating worktree for api (3 of 12)"; no count before a repo's turn has come. Pure. */
+/** The headline under the name: "Creating worktree for api (3 of 12 done)"; no count before a repo's turn has come. Pure. */
 export function progressLabel(p: Partial<SetupProgress> | null): string {
   const text = p?.text?.trim() || 'Creating the worktree';
-  return p?.current && p.total && p.total > 1 ? `${text} (${(p.done ?? 0) + 1} of ${p.total})` : text;
+  return p?.total && p.total > 1 && p.done !== undefined ? `${text} (${p.done} of ${p.total} done)` : text;
 }
 
 /** The mark before a log line: a repo starting, something finished, a problem, or nothing. Pure. */
@@ -37,11 +37,13 @@ export function logMark(kind: SetupLogLine['kind']): string {
   return kind === 'done' ? '✓' : kind === 'step' ? '▸' : kind === 'warn' ? '!' : '·';
 }
 
-/** How far along, 0 to 1, for the bar; null when it can't be told (a single repo, or nothing said yet). Pure. */
+/**
+ * How far along, 0 to 1, for the bar: each repo whose worktree is made is 1/N (10 repos: 10% each). Null when it can't be
+ * told (a single repo, or before the first repo's turn: the fetch and the preparing), and the bar then just moves. Pure.
+ */
 export function creationFraction(p: Partial<SetupProgress> | null): number | null {
-  if (!p?.total || p.total < 2) return null;
-  // The repo being made counts as half done: the bar moves when one starts, not only when one ends.
-  return Math.min(1, ((p.done ?? 0) + (p.current ? 0.5 : 0)) / p.total);
+  if (!p?.total || p.total < 2 || p.done === undefined) return null;
+  return Math.min(1, p.done / p.total);
 }
 
 interface Handlers {

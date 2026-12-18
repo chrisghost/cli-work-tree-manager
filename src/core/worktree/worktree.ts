@@ -855,6 +855,8 @@ async function setupGroupWorktree(
 
     if (success) {
       createdWorktrees.push({ repoPath, worktreePath: subWorktreePath });
+      // Each repo says so as it is done: work web's bar fills by these (setup-progress.ts).
+      report('detail', `  ${alias} ready (${createdWorktrees.length} of ${toCreate.length})`);
       if (created.made) made.push(alias);
       // No --base: where its new branch came from (the main checkout's branch), so "Since branch" needn't guess.
       const from = repoBase ?? created.from;
