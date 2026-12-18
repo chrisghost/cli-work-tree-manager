@@ -14,6 +14,9 @@
    written down once. A new size is a new token here, argued for, never a number in a page's stylesheet. */
 :root {
   /* Monospace: code, a branch's name, a time ("4m"). --mono is what rules already asked for (with fallbacks). */
+  /* The system's own typeface, as a Mac app has (SF Pro on macOS, Segoe UI Variable on Windows). */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, Roboto, Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;
   --mono: var(--font-mono);
   /* Text: a label on a row, most controls, body text, a row's title, a page's title. */
@@ -27,9 +30,13 @@
   --text-xl: 16px;
   --text-title: 18px;
   /* Corners: a chip, a control or row, a panel. */
-  --radius-sm: 4px;
-  --radius: 6px;
-  --radius-lg: 8px;
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  /* A dialog's corner (a Mac sheet's: rounder than a panel's). */
+  --radius-xl: 16px;
+  /* A pill: a segmented control's track and thumb, a count, a switch. */
+  --radius-pill: 999px;
   /* A control's height: on a row, anywhere else, the main one of a dialog. */
   --control-h-sm: 24px;
   --control-h: 28px;
@@ -45,25 +52,46 @@
   --space-4: 16px;
   --space-6: 24px;
   --space-8: 32px;
+  /* Motion: things ease out (fast, then settle) and the ones that appear overshoot a hair, like a native app's. A control
+     answers in --dur-1, a panel or dialog arrives in --dur-2, a page in --dur-3. Reduced motion turns them all off
+     (global.css). */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --dur-1: 140ms;
+  --dur-2: 220ms;
+  --dur-3: 360ms;
 }
 
 :root,
 :root[data-theme='light'] {
   color-scheme: light;
   --bg: #fff;
-  --fg: #1f2328;
-  --border: #d0d7de;
-  --muted: #57606a;
-  --sidebar-bg: #f6f8fa;
-  --header-bg: #f6f8fa;
-  --hover: #eaeef2;
-  --current: #ddf4ff;
+  --fg: #1d1d1f;
+  --border: #e1e1e6;
+  --muted: #5f6368;
+  --sidebar-bg: #f4f4f6;
+  --header-bg: #f4f4f6;
+  --hover: #ebebef;
+  --current: #e3f1ff;
   --accent: #0969da;
   --add-fg: #1a7f37;
   --del-fg: #cf222e;
   --warn-fg: #9a6700;
   --code-bg: #f6f8fa;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  /* Layers, as a Mac app lifts them: a raised control, a popover or menu, a dialog. A hairline ring is part of each, so an
+     edge reads on white as it does on graphite. */
+  --shadow-md: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 4px 14px rgba(0, 0, 0, 0.1);
+  --shadow-lg: 0 0 0 1px rgba(0, 0, 0, 0.07), 0 24px 64px rgba(0, 0, 0, 0.22);
+  /* A frame of a surface: a raised card, a field's fill, the track a segmented control's thumb slides in, the thumb itself,
+     and the translucent bar over what scrolls beneath it. */
+  --surface: #fff;
+  --track: rgba(60, 60, 67, 0.09);
+  --thumb: #fff;
+  --thumb-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.14);
+  --glass: color-mix(in srgb, var(--sidebar-bg) 78%, transparent);
+  --hairline: rgba(0, 0, 0, 0.08);
+  --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.6);
   /* The terminal's background, text, dim grey and red follow the app's theme; the store sets them from Settings → Theme. */
   --term-bg: #ffffff;
   --term-fg: #1f2328;
@@ -94,14 +122,14 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #0d1117;
-  --fg: #e6edf3;
-  --border: #30363d;
-  --muted: #8b949e;
-  --sidebar-bg: #161b22;
-  --header-bg: #161b22;
-  --hover: #21262d;
-  --current: rgba(56, 139, 253, 0.15);
+  --bg: #141416;
+  --fg: #ececef;
+  --border: #2c2c31;
+  --muted: #94949c;
+  --sidebar-bg: #1a1a1d;
+  --header-bg: #1a1a1d;
+  --hover: #26262b;
+  --current: rgba(56, 139, 253, 0.16);
   --accent: #2f81f7;
   --add-fg: #3fb950;
   --del-fg: #f85149;
@@ -128,6 +156,20 @@
   --tag-green: #4cac5a;
   --tag-blue: #6aa7ed;
   --tag-purple: #be99f2;
+}
+
+/* Dark's layers, derived from the colours above so every named theme (which sets data-theme="dark" too) inherits them in its
+   own hues. A second block, apart from the one each named theme must redefine in full. */
+:root[data-theme='dark'] {
+  --shadow-md: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 6px 20px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 28px 80px rgba(0, 0, 0, 0.7);
+  --surface: color-mix(in srgb, var(--sidebar-bg), var(--hover) 55%);
+  --track: rgba(255, 255, 255, 0.07);
+  --thumb: color-mix(in srgb, var(--hover), var(--fg) 14%);
+  --thumb-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.5);
+  --glass: color-mix(in srgb, var(--sidebar-bg) 72%, transparent);
+  --hairline: rgba(255, 255, 255, 0.08);
+  --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 /* Midnight: a near-black zinc, like Warp. */

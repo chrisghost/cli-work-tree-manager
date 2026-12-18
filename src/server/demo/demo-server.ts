@@ -67,6 +67,11 @@ import {
 import { prUrl } from '../../core/rail/blocks.js';
 import { buildTimeline } from '../../core/conversations/timeline.js';
 import { createDemoActivity } from './demo-activity.js';
+import { SetupProgressBoard } from '../../core/worktree/setup-progress.js';
+
+/** How long the demo takes over a group's setup: a fetch, then each repo (a few seconds in all). */
+const DEMO_SETUP_FETCH_MS = 1200;
+const DEMO_SETUP_REPO_MS = 1400;
 import { createDemoTime } from './demo-time.js';
 import { dayChange, DEFAULT_CATCH_UP_DAYS, isDay, localDay, timeRange } from '../../core/time/time-view.js';
 import { monthRange } from '../../core/time/time-month.js';
@@ -987,11 +992,26 @@ export async function startDemoServer(opts: DemoServerOptions): Promise<DiffServ
   let demoImages = 0;
   app.post('/api/pasted-images', (c) => c.json({ id: `00000000-0000-4000-8000-${String(++demoImages).padStart(12, '0')}` }));
   app.delete('/api/pasted-images/:id', (c) => c.json({ ok: true }));
-  // The demo's creations are instant: nothing is ever in flight.
-  app.get('/api/worktrees/progress', (c) => c.json({}));
+  // A single repo is made at once; a group takes a few seconds, one repo at a time, so its progress bar can be watched.
+  const setupBoard = new SetupProgressBoard();
+  app.get('/api/worktrees/progress', (c) => c.json(setupBoard.get(c.req.query('op') ?? '') ?? {}));
   app.post('/api/worktrees', async (c) => {
     const body = await json(c);
     if (typeof body.target !== 'string' || !body.target) return c.json({ error: 'target is required' }, 400);
+    const members = scenario.projects().groups.find((g) => g.name === body.target)?.members ?? [];
+    if (members.length > 1) {
+      const opId = typeof body.opId === 'string' && body.opId ? body.opId : undefined;
+      const feed = opId ? setupBoard.start(opId, members) : () => undefined;
+      const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+      feed(`Fetching ${members.length} repos from their remotes\n`);
+      await pause(DEMO_SETUP_FETCH_MS);
+      for (const [i, alias] of members.entries()) {
+        feed(`[${alias}] (~/worktrees/${body.target}/${alias}):\n`);
+        await pause(DEMO_SETUP_REPO_MS);
+        feed(`${alias} ready (${i + 1} of ${members.length})\n`);
+      }
+      if (opId) setupBoard.finish(opId);
+    }
     // No branch: the repo as it is (its default branch, in the demo).
     const branch = typeof body.branch === 'string' && body.branch.trim() ? body.branch.trim() : 'main';
     const prompt = typeof body.prompt === 'string' && body.prompt.trim() ? body.prompt.trim() : undefined;

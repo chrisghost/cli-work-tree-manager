@@ -34,6 +34,22 @@ textarea {
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
+  /* Answers the pointer at once and settles: colour and lift ease out, a press sinks a hair. */
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out),
+    transform var(--dur-1) var(--ease-out),
+    filter var(--dur-1) var(--ease-out);
+}
+.wd-btn-primary:active:not(:disabled),
+.wd-btn-danger:active:not(:disabled),
+.wd-btn-secondary:active:not(:disabled),
+.wd-row-action:active:not(:disabled),
+.wd-topnav-btn:active:not(:disabled) {
+  transform: scale(0.97);
+  transition-duration: 60ms;
 }
 .wd-btn-primary:disabled,
 .wd-btn-danger:disabled,
@@ -56,19 +72,28 @@ textarea {
 
 /* The one main action of a view. */
 .wd-btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent), #fff 14%), var(--accent));
+  border-color: color-mix(in srgb, var(--accent), #000 18%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 1px 2px rgba(0, 0, 0, 0.22);
   color: #fff;
   font-weight: 600;
 }
 .wd-btn-primary:hover:not(:disabled) {
   filter: brightness(1.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 2px 8px color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
 /* The one main action when it destroys something (Delete, Merge, Remove). */
 .wd-btn-danger {
-  background: var(--del-fg);
-  border-color: var(--del-fg);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--del-fg), #fff 12%), var(--del-fg));
+  border-color: color-mix(in srgb, var(--del-fg), #000 20%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 1px 2px rgba(0, 0, 0, 0.22);
   color: #fff;
   font-weight: 600;
 }
@@ -78,11 +103,12 @@ textarea {
 
 /* Any other action. */
 .wd-btn-secondary {
-  background: var(--bg);
+  background: var(--surface);
   color: var(--fg);
+  box-shadow: var(--sheen), var(--shadow-sm);
 }
 .wd-btn-secondary:hover:not(:disabled) {
-  background: var(--hover);
+  background: color-mix(in srgb, var(--surface), var(--fg) 6%);
 }
 
 /* A main or secondary button in a toolbar: the height of a Segmented beside it. */
@@ -96,12 +122,14 @@ textarea {
   min-height: var(--control-h-sm);
   padding: 0 var(--space-2);
   background: transparent;
+  border-color: transparent;
   color: var(--muted);
   font-size: var(--text-xs);
 }
 .wd-row-action:hover:not(:disabled) {
   color: var(--fg);
   background: var(--hover);
+  border-color: var(--hairline);
 }
 .wd-row-action-danger:hover:not(:disabled) {
   color: var(--del-fg);
@@ -164,35 +192,68 @@ textarea {
 
 /* ── Segmented: a few choices of which one is on (Now / Today, Group: Repo / None, a review's modes) ─── */
 .wd-segmented {
+  /* Where the thumb is (--seg-x, --seg-w: Segmented measures the one that is on); it slides there. */
+  position: relative;
   display: inline-flex;
-  border: 1px solid var(--border);
+  padding: 2px;
   border-radius: var(--radius);
-  overflow: hidden;
+  background: var(--track);
   vertical-align: middle;
+}
+.wd-segmented::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: var(--seg-w, 0);
+  border-radius: var(--radius-sm);
+  background: var(--thumb);
+  box-shadow: var(--thumb-shadow);
+  transform: translateX(var(--seg-x, 0));
+  opacity: 0;
+  pointer-events: none;
+}
+.wd-segmented[data-thumb]::before {
+  opacity: 1;
+}
+/* After its first frame: it slides with a little life. Before, it is simply where it belongs (no flight from the corner). */
+.wd-segmented[data-thumb='ready']::before {
+  transition:
+    transform var(--dur-2) var(--ease-spring),
+    width var(--dur-2) var(--ease-spring);
 }
 .wd-segmented-btn {
   appearance: none;
   box-sizing: border-box;
-  min-height: var(--control-h-sm);
+  position: relative;
+  min-height: calc(var(--control-h-sm) - var(--space-1));
   padding: 0 var(--space-3);
   border: 0;
-  background: var(--bg);
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--muted);
   font: inherit;
   font-size: var(--text-sm);
-  font-weight: 400;
+  font-weight: 500;
   cursor: pointer;
-}
-.wd-segmented-btn + .wd-segmented-btn {
-  border-left: 1px solid var(--border);
+  transition:
+    color var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out);
 }
 .wd-segmented-btn:hover {
   color: var(--fg);
 }
 .wd-segmented-btn-on {
-  background: var(--hover);
+  background: var(--thumb);
+  box-shadow: var(--thumb-shadow);
   color: var(--fg);
   font-weight: 600;
+}
+/* With the sliding thumb behind it, the one that is on has no fill of its own. */
+.wd-segmented[data-thumb] .wd-segmented-btn-on {
+  background: transparent;
+  box-shadow: none;
 }
 /* Nothing behind it (a repo with no changes in this pick): dimmed until it is the one on. */
 .wd-segmented-btn-muted:not(.wd-segmented-btn-on) {
@@ -210,19 +271,27 @@ textarea {
   padding: 0 var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg);
+  background: var(--surface);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
   color: var(--fg);
   font: inherit;
   font-size: var(--text-sm);
   outline: none;
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out);
+}
+.wd-input:hover:not(:focus, :disabled) {
+  border-color: color-mix(in srgb, var(--border), var(--fg) 22%);
 }
 .wd-input::placeholder {
   color: var(--muted);
 }
-/* Focused: the border and a ring of the same colour, so it reads as clearly as a button's focus ring. */
+/* Focused: the accent border and a soft halo round it, as a Mac's field has. */
 .wd-input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 .wd-input:disabled {
   opacity: 0.6;
@@ -245,6 +314,8 @@ textarea {
   border: 0;
   border-bottom: 1px solid var(--border);
   border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   font-size: var(--text-lg);
 }
 .wd-input-bare:focus {
@@ -289,9 +360,9 @@ textarea {
   white-space: nowrap;
   cursor: pointer;
   transition:
-    color 80ms ease,
-    border-color 80ms ease,
-    background 80ms ease;
+    color var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out);
 }
 .wd-tab:hover {
   color: var(--fg);
@@ -310,6 +381,62 @@ textarea {
   background: transparent;
 }
 
+/* The pill kind (the top bar's pages): no underline; the one that is on sits in a pill that slides to it (the strip's ::before,
+   placed by useThumb from --seg-x, --seg-w). */
+.wd-tab-pill {
+  min-height: var(--control-h-lg);
+  padding: 0 var(--tab-pad-x, var(--space-3));
+  border: 0;
+  border-radius: var(--radius);
+  font-weight: 500;
+  position: relative;
+}
+.wd-tab-pill:hover {
+  background: transparent;
+  color: var(--fg);
+}
+.wd-tab-pill:active {
+  transform: scale(0.97);
+}
+.wd-tab-pill.wd-tab-on {
+  border-bottom-color: transparent;
+  font-weight: 600;
+}
+/* Before the slide has measured anything (first paint, a strip with the thumb off), the one on has the pill itself. */
+.wd-tab-pill.wd-tab-on {
+  background: var(--track);
+}
+[data-thumb] > li > .wd-tab-pill.wd-tab-on,
+[data-thumb] > .wd-tab-pill.wd-tab-on {
+  background: transparent;
+}
+.wd-tab-strip {
+  position: relative;
+}
+.wd-tab-strip::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  height: var(--control-h-lg);
+  width: var(--seg-w, 0);
+  margin-top: calc(var(--control-h-lg) / -2);
+  border-radius: var(--radius);
+  background: var(--track);
+  box-shadow: var(--sheen);
+  transform: translateX(var(--seg-x, 0));
+  opacity: 0;
+  pointer-events: none;
+}
+.wd-tab-strip[data-thumb]::before {
+  opacity: 1;
+}
+.wd-tab-strip[data-thumb='ready']::before {
+  transition:
+    transform var(--dur-2) var(--ease-spring),
+    width var(--dur-2) var(--ease-spring);
+}
+
 /* ── Badge: a count, a tag, a state, a file's letter ────────────────────────────────────────────────────
    One colour per badge (its tone, --badge-c); the kind says how it is used: filled, outlined, tinted. */
 .wd-badge {
@@ -322,7 +449,7 @@ textarea {
   min-height: var(--badge-h);
   padding: 0 var(--space-2);
   border: 1px solid transparent;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-pill);
   font-size: var(--text-2xs);
   font-weight: 500;
   line-height: 1;
@@ -365,6 +492,16 @@ textarea {
   background: var(--cue);
   color: var(--cue-on);
 }
+/* A count arrives with a small pop (a new one waiting for you), and the cue's breathes while it stays. */
+.wd-badge-count {
+  animation: wd-pop var(--dur-2) var(--ease-spring) both;
+}
+@keyframes wd-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
 /* A label: outlined in a lighter shade of its colour (a neutral one in the border colour). */
 .wd-badge-tag {
   border-color: color-mix(in srgb, var(--badge-c) 45%, transparent);
@@ -402,10 +539,21 @@ a.wd-badge:hover {
   z-index: 1000;
   min-width: 140px;
   padding: var(--space-1);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  /* Frosted: the page shows faintly through it, as a macOS menu does. */
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: 0;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  transform-origin: top left;
+  animation: wd-menu-in var(--dur-1) var(--ease-out);
+}
+@keyframes wd-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-2px);
+  }
 }
 .wd-row-menu-item {
   appearance: none;
@@ -423,10 +571,19 @@ a.wd-badge:hover {
   text-align: left;
   cursor: pointer;
 }
+/* The pointer is a blue bar with white text, the way every Mac menu answers it. */
 .wd-row-menu-item:hover,
 .wd-row-menu-item:focus-visible {
-  background: var(--hover);
+  background: var(--accent);
+  color: #fff;
   outline: none;
+}
+.wd-row-menu-item:hover .wd-row-menu-hint,
+.wd-row-menu-item:hover .wd-row-menu-check,
+.wd-row-menu-item:focus-visible .wd-row-menu-hint,
+.wd-row-menu-item:focus-visible .wd-row-menu-check {
+  color: inherit;
+  opacity: 0.8;
 }
 /* Can't be picked right now (the version menu's Check for updates, while checking). */
 .wd-row-menu-item:disabled {
@@ -435,10 +592,16 @@ a.wd-badge:hover {
 }
 .wd-row-menu-item:disabled:hover {
   background: transparent;
+  color: var(--muted);
 }
 /* Deletes or can't be undone in one click. */
 .wd-row-menu-item-danger {
   color: var(--del-fg);
+}
+.wd-row-menu-item-danger:hover,
+.wd-row-menu-item-danger:focus-visible {
+  background: var(--del-fg);
+  color: #fff;
 }
 /* A line above it, to set a group apart. */
 .wd-row-menu-item-separated {
@@ -527,10 +690,14 @@ a.wd-badge:hover {
   min-height: var(--control-h-sm);
   padding: 0 var(--space-2);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-pill);
   color: var(--fg);
   font-size: var(--text-sm);
   white-space: nowrap;
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
 }
 label.wd-chip {
   cursor: pointer;
@@ -540,6 +707,7 @@ label.wd-chip {
 }
 .wd-chip-on {
   border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent);
 }
 .wd-chip-bad {
@@ -549,7 +717,7 @@ label.wd-chip {
 /* A chip you switch (ToggleChip): a button that looks like one. */
 .wd-chip-toggle {
   appearance: none;
-  background: var(--bg);
+  background: var(--surface);
   color: var(--muted);
   font: inherit;
   font-size: var(--text-sm);
@@ -600,7 +768,8 @@ label.wd-chip {
 }
 .wd-tab-header h1 {
   font-size: var(--text-title);
-  font-weight: 600;
+  font-weight: 650;
+  letter-spacing: -0.02em;
   margin: 0;
 }
 /* In a panel or a narrow column: less room, a smaller title. */
@@ -639,6 +808,9 @@ label.wd-chip {
 
 /* ── ListRow: a row you click, in a list (a review, a day) ───────────────────────────────────────────── */
 .wd-list-row {
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out);
   appearance: none;
   box-sizing: border-box;
   display: flex;
@@ -660,7 +832,7 @@ label.wd-chip {
 }
 .wd-list-row-active {
   background: var(--current);
-  border-color: var(--border);
+  border-color: transparent;
 }
 .wd-list-row-title {
   font-weight: 600;
@@ -684,11 +856,13 @@ label.wd-chip {
   align-items: center;
   justify-content: center;
   padding: var(--space-4);
-  background: rgba(15, 20, 25, 0.45);
-  animation: wd-modal-fade 120ms ease-out;
+  background: rgba(15, 15, 20, 0.34);
+  -webkit-backdrop-filter: blur(6px) saturate(120%);
+  backdrop-filter: blur(6px) saturate(120%);
+  animation: wd-modal-fade var(--dur-2) var(--ease-out);
 }
 :root[data-theme='dark'] .wd-modal-backdrop {
-  background: rgba(1, 4, 9, 0.6);
+  background: rgba(0, 0, 0, 0.5);
 }
 /* Over other dialogs: a question one of them asks (ask, state/ask.ts). */
 .wd-modal-backdrop-over {
@@ -700,17 +874,15 @@ label.wd-chip {
   max-height: calc(100vh - 64px);
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: var(--surface);
   color: var(--fg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.08),
-    0 16px 48px rgba(0, 0, 0, 0.22);
+  border: 0;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
   font-size: var(--text-md);
   line-height: 1.5;
   outline: none;
-  animation: wd-modal-in 140ms ease-out;
+  animation: wd-modal-in var(--dur-3) var(--ease-spring);
 }
 /* A table or a panel (Ship, what a session runs). */
 .wd-modal-lg {
@@ -728,7 +900,7 @@ label.wd-chip {
 @keyframes wd-modal-in {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.98);
+    transform: translateY(8px) scale(0.95);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -809,8 +981,8 @@ label.wd-chip {
 .wd-ask-items {
   margin: 0;
   padding: var(--space-2) var(--space-3) var(--space-2) var(--space-6);
-  background: var(--sidebar-bg);
-  border: 1px solid var(--border);
+  background: var(--track);
+  border: 0;
   border-radius: var(--radius);
 }
 .wd-ask-items li + li {
@@ -819,4 +991,42 @@ label.wd-chip {
 /* No body (the title says it all): the buttons keep their distance from it. */
 .wd-modal-header + .wd-modal-footer {
   padding-top: var(--space-6);
+}
+
+/* ── Progress: a job that knows how far it is (the Activity panel's, Time's days posted) ─────────────────
+   A pill groove with the accent filling it; the fill eases to each new step rather than jumping. */
+progress {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-block;
+  height: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--track);
+  overflow: hidden;
+  vertical-align: middle;
+  accent-color: var(--accent);
+}
+progress::-webkit-progress-bar {
+  background: var(--track);
+  border-radius: var(--radius-pill);
+}
+progress::-webkit-progress-value {
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent), #fff 22%), var(--accent));
+  transition: width var(--dur-3) var(--ease-out);
+}
+progress::-moz-progress-bar {
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+
+/* ── Icon: a line glyph beside a button's words (ui/icons.tsx) ─────────────────────────────────────────── */
+.wd-icon {
+  flex-shrink: 0;
+  opacity: 0.8;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+button:hover > .wd-icon {
+  opacity: 1;
 }

@@ -74,15 +74,22 @@
 .wd-dash-rail-new {
   appearance: none;
   flex-shrink: 0;
-  background: var(--bg);
+  background: var(--surface);
   border: 1px solid var(--border);
   color: var(--fg);
   width: 30px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    transform var(--dur-1) var(--ease-out);
+}
+.wd-dash-rail-new:active {
+  transform: scale(0.94);
 }
 .wd-dash-rail-new:hover {
   background: var(--hover);
@@ -122,18 +129,53 @@
   align-items: flex-start;
   gap: 8px;
   width: 100%;
-  padding: 6px 8px;
-  border-radius: 6px;
+  padding: 7px 10px;
+  border-radius: var(--radius);
   cursor: pointer;
-  margin-bottom: 1px;
+  margin-bottom: 2px;
   overflow: hidden;
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    transform var(--dur-1) var(--ease-out);
+  animation: wd-row-in var(--dur-3) var(--ease-out) backwards;
 }
 .wd-dash-rail-item:hover {
   background: var(--hover);
 }
-.wd-dash-rail-item-active {
-  background: color-mix(in srgb, var(--accent, #0969da) 12%, transparent);
+.wd-dash-rail-item:active {
+  transform: scale(0.985);
+}
+/* The row you are in: a soft accent selection, like a Finder sidebar's. */
+.wd-dash-rail-item-active,
+.wd-dash-rail-item-active:hover {
+  background: color-mix(in srgb, var(--accent, #0969da) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, #0969da) 22%, transparent);
   font-weight: 500;
+}
+/* Rows arrive one after another, a hair apart, when a list is drawn (the first twelve). */
+.wd-dash-rail-list > li:nth-child(2) .wd-dash-rail-item {
+  animation-delay: 25ms;
+}
+.wd-dash-rail-list > li:nth-child(3) .wd-dash-rail-item {
+  animation-delay: 50ms;
+}
+.wd-dash-rail-list > li:nth-child(4) .wd-dash-rail-item {
+  animation-delay: 75ms;
+}
+.wd-dash-rail-list > li:nth-child(5) .wd-dash-rail-item {
+  animation-delay: 100ms;
+}
+.wd-dash-rail-list > li:nth-child(6) .wd-dash-rail-item {
+  animation-delay: 125ms;
+}
+.wd-dash-rail-list > li:nth-child(7) .wd-dash-rail-item {
+  animation-delay: 150ms;
+}
+.wd-dash-rail-list > li:nth-child(8) .wd-dash-rail-item {
+  animation-delay: 175ms;
+}
+.wd-dash-rail-list > li:nth-child(n + 9) .wd-dash-rail-item {
+  animation-delay: 200ms;
 }
 .wd-dash-rail-lines {
   flex: 1;
@@ -250,7 +292,7 @@
 } /* grey */
 /* A selected rail row's background: the glyph cut out of a filled icon matches it. */
 .wd-dash-rail-item-active .wd-status-icon {
-  --status-icon-cut: var(--current);
+  --status-icon-cut: color-mix(in srgb, var(--accent, #0969da) 16%, var(--sidebar-bg));
 }
 /* A rail row's PRs (RailPrMarks): pills when they all fit, else a dot each at the right of its second line, at most five then +N, never squeezed —
    a fixed place, so a long project is cut rather than pushed out. The box is the click target, the dot inside it
@@ -642,14 +684,17 @@
   width: 300px;
   max-width: calc(100vw - var(--space-4));
   padding: var(--space-2) var(--space-3);
-  background: var(--bg);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
   color: var(--fg);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--shadow-md);
   font-size: var(--text-sm);
   user-select: text;
   cursor: auto;
+  animation: wd-menu-in var(--dur-1) var(--ease-out);
 }
 .wd-rail-card::before {
   content: '';

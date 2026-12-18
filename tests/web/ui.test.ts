@@ -511,3 +511,28 @@ describe('one implementation of each control', () => {
     for (const f of pages) expect(main.indexOf(`'./${f}'`), f).toBeGreaterThan(main.indexOf("'./styles/dashboard.css'"));
   });
 });
+
+describe('motion and layers', () => {
+  const read = (rel: string) => fs.readFileSync(path.join(SRC, rel), 'utf-8');
+
+  it('ui.css draws the segmented thumb and the pill tab’s from the properties useThumb sets', () => {
+    const ui = read('ui/ui.css');
+    expect(ui).toMatch(/\.wd-segmented::before[\s\S]*?--seg-w[\s\S]*?--seg-x/);
+    expect(ui).toMatch(/\.wd-tab-strip::before[\s\S]*?--seg-w[\s\S]*?--seg-x/);
+  });
+
+  it('reduced motion switches every animation and transition off, globally', () => {
+    const global = read('styles/global.css');
+    expect(global).toMatch(
+      /prefers-reduced-motion: reduce\)[\s\S]*?animation-duration: 0\.01ms !important[\s\S]*?transition-duration: 0\.01ms !important/,
+    );
+  });
+
+  it('every theme gets the layers (shadows, surface, track, thumb, glass, hairline) the pieces are drawn with', () => {
+    const tokens = read('styles/tokens.css');
+    for (const t of ['--shadow-md', '--shadow-lg', '--surface', '--track', '--thumb', '--glass', '--hairline']) {
+      // light's block (the root) and dark's (which every named theme inherits)
+      expect(tokens.split(`${t}:`).length - 1, t).toBeGreaterThanOrEqual(2);
+    }
+  });
+});

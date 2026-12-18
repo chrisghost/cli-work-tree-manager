@@ -24,10 +24,13 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--header-bg);
+  /* Frosted: rows slide under it as they scroll. */
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  backdrop-filter: blur(16px) saturate(180%);
   text-align: left;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--hairline);
   font-weight: 600;
   font-size: 11px;
   text-transform: uppercase;
@@ -41,11 +44,28 @@
 }
 .wd-session-table td {
   padding: 9px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--hairline);
   vertical-align: middle;
+  transition: background-color var(--dur-1) var(--ease-out);
 }
 .wd-session-row {
   cursor: pointer;
+  animation: wd-page-in var(--dur-3) var(--ease-out) backwards;
+}
+.wd-session-row:nth-child(2) {
+  animation-delay: 30ms;
+}
+.wd-session-row:nth-child(3) {
+  animation-delay: 60ms;
+}
+.wd-session-row:nth-child(4) {
+  animation-delay: 90ms;
+}
+.wd-session-row:nth-child(5) {
+  animation-delay: 120ms;
+}
+.wd-session-row:nth-child(n + 6) {
+  animation-delay: 150ms;
 }
 .wd-session-row:hover {
   background: var(--hover);
@@ -168,11 +188,14 @@
   gap: 8px;
   min-width: 220px;
   padding: 12px;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
   font-size: 13px;
+  animation: wd-menu-in var(--dur-1) var(--ease-out);
 }
 .wd-session-group .wd-session-table {
   margin-bottom: 8px;
