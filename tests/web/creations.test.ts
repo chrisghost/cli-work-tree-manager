@@ -151,7 +151,7 @@ describe('the rail shows what is being created', () => {
     expect(row.querySelector('.wd-rail-creating-what')!.textContent).toBe('Creating worktree for api (1 of 4 done)');
     expect(row.querySelector('.wd-rail-creating-last')!.textContent).toBe('· Pulling latest changes');
     expect(row.getAttribute('title')).toBe('✓ Fetched web (1 of 4)\n· Pulling latest changes');
-    expect(row.querySelector('progress')!.getAttribute('value')).toBe('0.375');
+    expect(row.querySelector('progress')!.getAttribute('value')).toBe('0.25');
     expect(container.textContent).not.toContain('No worktrees yet');
   });
 
