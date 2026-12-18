@@ -16,7 +16,7 @@ const { AccountsTab } = await import('../../src/web/src/components/Dashboard/tab
 const { AccountDialog } = await import('../../src/web/src/components/Dashboard/AccountDialog.js');
 const { AccountLoginPanel } = await import('../../src/web/src/components/Dashboard/AccountLoginPanel.js');
 const { parseHash, toHash } = await import('../../src/web/src/state/dashboard-route.js');
-const { shortcutGroups } = await import('../../src/web/src/state/shortcuts.js');
+const { commandById } = await import('../../src/core/settings/keymap.js');
 
 /** The dashboard's Accounts page (#/accounts): its rows, the Add form's rule, a refused removal, the login terminal. */
 
@@ -97,6 +97,26 @@ describe('the page rows (pure)', () => {
     expect([work.live, work.archived]).toEqual([0, 1]);
     expect(work.sessionNames).toEqual(['web · old (archived)']);
     expect(sessionsText({ liveSessions: [], archivedSessions: [] })).toBe('no sessions');
+    // A login that can't be checked (macOS): "logged in" once it is known who, "login unknown" otherwise; a checked
+    // "no" stays "no" and still needs a login, whatever its file says.
+    const who = { email: 'ana@example.com', organization: 'Acme' };
+    const mac = accountPageRows(
+      {
+        ...WIRE,
+        accounts: [
+          { ...WIRE.accounts[0]!, loggedIn: null, identity: who },
+          { ...WIRE.accounts[1]!, loggedIn: null },
+          { ...WIRE.accounts[2]!, identity: who },
+        ],
+      },
+      NOW,
+    );
+    // The default first, then by name. The pill's colour follows the check alone: an inferred "logged in" stays neutral.
+    expect(mac.map((r) => [r.name, r.login, r.needsLogin, r.loginState])).toEqual([
+      [WIRE.accounts[0]!.name, 'logged in', false, 'unknown'],
+      [WIRE.accounts[2]!.name, 'not logged in', true, 'bad'],
+      [WIRE.accounts[1]!.name, 'login unknown', false, 'unknown'],
+    ]);
     expect(sessionsText({})).toBe('');
   });
 
@@ -121,14 +141,10 @@ describe('the page rows (pure)', () => {
     });
   });
 
-  it('#/accounts is a page, and `g a` opens it', () => {
+  it('#/accounts is a page, and a command opens it (leader g a)', () => {
     expect(parseHash('#/accounts')).toMatchObject({ tab: 'accounts', sessionId: null });
     expect(toHash({ tab: 'accounts', sessionId: null, sessionSubTab: 'term' })).toBe('#/accounts');
-    expect(
-      shortcutGroups()
-        .flatMap((g) => g.rows)
-        .some((k) => k.keys === 'g a'),
-    ).toBe(true);
+    expect(commandById('go.accounts')).toMatchObject({ title: 'Go to Claude accounts', leader: ['KeyG KeyA'] });
   });
 });
 

@@ -76,11 +76,13 @@ import { cleanStageRef } from '../../core/pr/pr-stage.js';
 import { parsePrRef } from '../../core/pr/pr-ref.js';
 import { DemoRepoError } from './demo-repos.js';
 import { createDemoSettings, mountDemoSettings } from './demo-settings.js';
+import { mountDemoPlans } from './demo-plan.js';
+import type { PlanMode } from '../../core/plan/plan-types.js';
 
 /**
- * `work web --demo`: the real dashboard SPA against an in-memory API.
+ * `dirigent web --demo`: the real dashboard SPA against an in-memory API.
  *
- * Same routes and wire shapes as work web (api-types.ts), backed only by
+ * Same routes and wire shapes as dirigent web (api-types.ts), backed only by
  * DemoScenario — no git, no ~/.work, no PTY host, no Claude, no gh. That
  * makes it both a safe place for screenshots and UI work, and a standing
  * check that the UI depends only on the API contract (the architecture
@@ -96,7 +98,7 @@ export interface DemoServerOptions {
   webRoot: string;
   scenario?: DemoScenario;
   /**
-   * Started by work web for the guided tour (guided-tour.md): the dashboard to go back to when the tour ends. The page
+   * Started by dirigent web for the guided tour (guided-tour.md): the dashboard to go back to when the tour ends. The page
    * reads it from `/api/context` (`tour.returnTo`), never from its own URL, so no link can send it elsewhere.
    */
   tour?: { returnTo: string };
@@ -270,7 +272,7 @@ export async function startDemoServer(opts: DemoServerOptions): Promise<DiffServ
     return c.json({ events } satisfies TimelineWire);
   });
 
-  // The pane beside a session's terminal: its made-up Diff, Code and Review open there (in memory, as work web's);
+  // The pane beside a session's terminal: its made-up Diff, Code and Review open there (in memory, as dirigent web's);
   // a file is never shown (its files are made up).
   // Its own small map: core/sessions/shown-file.ts reads files, which the demo never loads (demo-separation.test.ts).
   const paneViews = new Map<string, { tab: 'diff' | 'code' | 'review'; at: string }>();
@@ -488,7 +490,7 @@ export async function startDemoServer(opts: DemoServerOptions): Promise<DiffServ
   const snoozes = new Map<string, Snooze>();
   /** Sessions you asked to keep once their PR merges. */
   const kept = new Set<string>();
-  // Live sessions; ?archived=1 adds the archived ones (as work web).
+  // Live sessions; ?archived=1 adds the archived ones (as dirigent web).
   app.get('/api/sessions', (c) =>
     c.json({
       sessions: scenario
@@ -497,7 +499,9 @@ export async function startDemoServer(opts: DemoServerOptions): Promise<DiffServ
         .map((w) => {
           const drafted = draftsFor(w.id) ? { ...w, replyDrafts: draftsFor(w.id) } : { ...w };
           const reviewRow = demoLocalReviewRow(w);
-          const out = reviewRow ? { ...drafted, localReview: reviewRow } : drafted;
+          const reviewed = reviewRow ? { ...drafted, localReview: reviewRow } : drafted;
+          const planRow = w.archivedAt ? undefined : demoPlans.row(w.id);
+          const out = planRow ? { ...reviewed, plan: planRow } : reviewed;
           const z = snoozes.get(w.id);
           const waiting = (blocks.get(w.id) ?? []).filter(
             (b) => b.kind === 'pr' || scenario.list().some((x) => x.id === b.sessionId && !x.archivedAt),
@@ -626,6 +630,19 @@ export async function startDemoServer(opts: DemoServerOptions): Promise<DiffServ
     if (!d) return notFound(c);
     return c.text(d.running ? `$ npm run dev   (PORT=${d.port})\n\n  VITE ready — Local: ${d.url}\n` : '(no output yet)');
   });
+
+  // Setup scripts: the demo runs none (stubs: no repo has one).
+  app.get('/api/sessions/:id/setup', (c) => {
+    if (!scenario.devState(c.req.param('id'))) return notFound(c);
+    return c.json({ configured: false, run: null });
+  });
+  app.get('/api/sessions/:id/setup/log', (c) => (scenario.devState(c.req.param('id')) ? c.text('(no output yet)') : notFound(c)));
+  app.post('/api/sessions/:id/setup/run', (c) =>
+    scenario.devState(c.req.param('id')) ? c.json({ error: 'no repo of this session has a setup script' }, 400) : notFound(c),
+  );
+  app.post('/api/sessions/:id/setup/stop', (c) =>
+    scenario.devState(c.req.param('id')) ? c.json({ ok: true, stopped: false }) : notFound(c),
+  );
 
   app.post('/api/presence', async (c) => {
     const body = await json(c);
@@ -803,7 +820,28 @@ export async function startDemoServer(opts: DemoServerOptions): Promise<DiffServ
   const demoSettings = createDemoSettings(
     (alias) => scenario.repos.inventory().repos.find((r) => r.alias === alias && r.status !== 'new')?.path ?? null,
   );
-  /** The rail as it is answered: with each repo's colour, as work web's (rail-store.ts readRailLayout). */
+  // Sessions' plans (demo-plan.ts): one in review, one approved; their mode from the settings above.
+  const isMode = (v: unknown): v is PlanMode => v === 'off' || v === 'always' || v === 'data-model';
+  const demoPlans = mountDemoPlans(app, {
+    session: (id) => scenario.list().find((x) => x.id === id) ?? null,
+    modeInputs: (id) => {
+      const global = demoSettings.read().values['plan.mode'];
+      const repoMode = (alias: string) => {
+        try {
+          return demoSettings.readRepo(alias).planMode ?? undefined;
+        } catch {
+          return undefined; // not one of the demo's repos: no mode of its own
+        }
+      };
+      return {
+        repoModes: (scenario.list().find((x) => x.id === id)?.repos ?? []).map(repoMode),
+        global: isMode(global) ? global : undefined,
+      };
+    },
+    broadcast: (event, data) => broadcast({ event, data }),
+    clockMs: () => scenario.clockMs(),
+  });
+  /** The rail as it is answered: with each repo's colour, as dirigent web's (rail-store.ts readRailLayout). */
   const railView = (): RailLayout => {
     const projectColors: NonNullable<RailLayout['projectColors']> = {};
     for (const r of scenario.repos.inventory().repos) {
@@ -1083,10 +1121,11 @@ export async function startDemoServer(opts: DemoServerOptions): Promise<DiffServ
   });
   app.post('/api/sessions/:id/terminal-paths/open', (c) => noLocalApps(c));
   app.get('/api/sessions/:id/terminal/health', (c) => c.json({ ok: true }));
-  // Its terminals are pretend ones over its own socket: the tab goes through that, as through work web's relay.
+  // Its terminals are pretend ones over its own socket: the tab goes through that, as through dirigent web's relay.
   app.post('/api/terminals/:id/ticket', (c) => c.json({ fallback: true } satisfies TerminalTicketWire));
   // Its pretend terminals measure nothing worth keeping: taken and dropped (nothing is written).
   app.post('/api/terminal-perf', (c) => c.body(null, 204));
+  app.post('/api/page-errors', (c) => c.body(null, 204));
 
   // -- side panes --------------------------------------------------------------
   app.get('/api/projects', (c) => c.json(scenario.projects()));
@@ -1130,17 +1169,17 @@ export async function startDemoServer(opts: DemoServerOptions): Promise<DiffServ
   const demoNotes: ReleaseNote[] = [
     {
       version: '2.1.0',
-      name: 'work 2.1.0',
-      body: '## In review\n\nA pull request waiting on reviewers keeps its session out of the Inbox; it comes back when it is **approved**, conflicts or fails its checks.\n\n- Jira has its own tab again\n- PR pills on the session list\n- `work move` takes your sessions to another computer',
+      name: 'Dirigent 2.1.0',
+      body: '## In review\n\nA pull request waiting on reviewers keeps its session out of the Inbox; it comes back when it is **approved**, conflicts or fails its checks.\n\n- Jira has its own tab again\n- PR pills on the session list\n- `dirigent move` takes your sessions to another computer',
       publishedAt: '2026-10-05T09:00:00Z',
-      url: 'https://github.com/moberghr/cli-work-tree-manager/releases/tag/v2.1.0',
+      url: 'https://github.com/moberghr/dirigent/releases/tag/v2.1.0',
     },
     {
       version: '2.0.0',
-      name: 'work 2.0.0',
-      body: 'The PTY host: Claudes survive restarts.\n\n- `work attach`\n- the browser dashboard replaces `work dash`',
+      name: 'Dirigent 2.0.0',
+      body: 'The PTY host: Claudes survive restarts.\n\n- `dirigent attach`\n- the browser dashboard replaces `work dash`',
       publishedAt: '2026-09-20T09:00:00Z',
-      url: 'https://github.com/moberghr/cli-work-tree-manager/releases/tag/v2.0.0',
+      url: 'https://github.com/moberghr/dirigent/releases/tag/v2.0.0',
     },
   ];
   let demoSeen = '2.1.0';

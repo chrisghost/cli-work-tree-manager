@@ -6,6 +6,7 @@ import { validatePrompts } from '../sessions/saved-prompts.js';
 import { isIssueKey } from '../time/allocate.js';
 import { getConfigDir } from './config-dir.js';
 import type { SavedPrompt } from '../api-types.js';
+import type { PlanMode } from '../plan/plan-types.js';
 
 /**
  * An opt-in shell command that runs when a session changes status. The command
@@ -49,10 +50,10 @@ export interface WorkConfig {
   claudePlugins?: string[];
   /** Claude Code kept up to date by work (agents/claude/tool-update.ts): `autoUpdate: false` turns it off (default on). */
   claudeCode?: { autoUpdate?: boolean };
-  /** A repo's own checkout may coordinate sessions of its own without `work coordinate --on` (session-children.ts `mayCoordinate`). */
+  /** A repo's own checkout may coordinate sessions of its own without `dirigent coordinate --on` (session-children.ts `mayCoordinate`). */
   coordinateOwnCheckout?: boolean;
   /**
-   * A coordinator answers its sessions' question menus and permission prompts (`work child answer`): they never come to
+   * A coordinator answers its sessions' question menus and permission prompts (`dirigent child answer`): they never come to
    * you, and its sessions are kept from opening question menus (they report the question instead). Default off.
    */
   childPromptsToCoordinator?: boolean;
@@ -64,7 +65,7 @@ export interface WorkConfig {
   claudeAccounts?: Record<string, string>;
   /** The account new sessions and work's own Claude runs use: `default` or a key of `claudeAccounts`. */
   claudeAccount?: string;
-  /** The status line under the Claudes work starts: `work`'s own (work-line.ts) or the user's (`own`); unset: never asked, the user's. */
+  /** The status line under the Claudes work starts: `dirigent`'s own (work-line.ts) or the user's (`own`); unset: never asked, the user's. */
   claudeStatusLine?: 'work' | 'own';
   /** The agent that writes work's own summaries — checkpoint names, catch-up, archive summaries, the Jira watch's choice (default `claude`; one without one-shot runs writes none). */
   internalAgent?: string;
@@ -93,6 +94,17 @@ export interface WorkConfig {
     focusFor?: Record<string, string[]>;
   };
   /**
+   * Plan review (`plan.*`): whether a session's agent must get a plan approved in the Plan tab before it edits files.
+   * `mode` is the global default (off), `critic` whether a second agent reads each plan first (default on), `modes`
+   * and `paths` a repo's own (by alias): its mode, and extra data-model path patterns (globs).
+   */
+  plan?: {
+    mode?: PlanMode;
+    critic?: boolean;
+    modes?: Record<string, PlanMode>;
+    paths?: Record<string, string[]>;
+  };
+  /**
    * The git host of an origin whose URL no adapter claims (core/hosts/index.ts): its hostname (lower case) → a host
    * id. Only a host that can work with such a server needs it (one registered at run time); GitHub Enterprise needs
    * no entry — an unclaimed origin is asked as GitHub already, and gh finds its server from the repo's folder. The
@@ -109,8 +121,8 @@ export interface WorkConfig {
    */
   aiCommand?: string;
   /**
-   * Launch `work tree`'s AI session inside the PTY host and attach this
-   * terminal to it (like `work attach`), so it survives closing the tab and
+   * Launch `dirigent tree`'s AI session inside the PTY host and attach this
+   * terminal to it (like `dirigent attach`), so it survives closing the tab and
    * the dashboard shows the same screen. Default on; `false` launches
    * directly in the terminal. Per call: `--host` / `--no-host`.
    */
@@ -154,6 +166,10 @@ export interface WorkConfig {
    * worktree's $PORT (e.g. `{ "web": "npm run dev -- --port $PORT" }`).
    */
   devCommands?: Record<string, string>;
+  /** A script per repo alias that runs in each worktree work newly makes for it, after copyFiles. Only from here, never from a file in the repo. */
+  setupScripts?: Record<string, string>;
+  /** A script per repo alias that runs in a worktree before work removes it. */
+  archiveScripts?: Record<string, string>;
   /** A project's colour (a repo alias or a group's name → red, orange, yellow, green, blue or purple): its sessions' colour in the rail and the lists unless one has its own (rail-layout.ts sessionColor). */
   colors?: Record<string, import('../rail/rail-layout.js').RailColor>;
   /**
@@ -182,7 +198,7 @@ export interface WorkConfig {
    */
   archive?: { compressAfterDays?: number; dropTranscriptsAfterDays?: number };
   /**
-   * Background PR watch in `work web` (both default on): archive a session
+   * Background PR watch in `dirigent web` (both default on): archive a session
    * once all its PRs merged, and tell its Claude when CI fails or reviewers
    * leave feedback.
    */
@@ -366,7 +382,7 @@ export function loadConfig(): WorkConfig | null {
     const parsed = JSON.parse(raw);
     return {
       // What this doesn't model (the Settings page's `theme` and `terminal`, a key written by hand or by a newer work)
-      // rides along as written, so a command that saves config.json (`work config remove-repo`) keeps it.
+      // rides along as written, so a command that saves config.json (`dirigent config remove-repo`) keeps it.
       ...(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}),
       worktreesRoot: parsed.worktreesRoot ?? '',
       repos: parsed.repos ?? {},
@@ -384,6 +400,8 @@ export function loadConfig(): WorkConfig | null {
       launchViaHost: typeof parsed.launchViaHost === 'boolean' ? parsed.launchViaHost : undefined,
       sessionFolders: typeof parsed.sessionFolders === 'boolean' ? parsed.sessionFolders : undefined,
       devCommands: validateDevCommands(parsed.devCommands),
+      setupScripts: validateDevCommands(parsed.setupScripts),
+      archiveScripts: validateDevCommands(parsed.archiveScripts),
       colors: Object.keys(projectColorsOf(parsed.colors)).length ? projectColorsOf(parsed.colors) : undefined,
       sleepIdleAfterMinutes:
         typeof parsed.sleepIdleAfterMinutes === 'number' && parsed.sleepIdleAfterMinutes >= 0 ? parsed.sleepIdleAfterMinutes : undefined,
@@ -445,6 +463,7 @@ export function loadConfig(): WorkConfig | null {
                 : {}),
             }
           : undefined,
+      plan: cleanPlan(parsed.plan),
       gitHosts:
         parsed.gitHosts && typeof parsed.gitHosts === 'object' && !Array.isArray(parsed.gitHosts)
           ? Object.fromEntries(
@@ -503,6 +522,32 @@ export function loadConfig(): WorkConfig | null {
   }
 }
 
+/** `plan` as written: only what fits (a mode that is one of three, a flag, a repo's patterns as strings); undefined when nothing does. */
+export function cleanPlan(raw: unknown): WorkConfig['plan'] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const isMode = (v: unknown): v is PlanMode => v === 'off' || v === 'always' || v === 'data-model';
+  const out: NonNullable<WorkConfig['plan']> = {};
+  if (isMode(r.mode)) out.mode = r.mode;
+  if (typeof r.critic === 'boolean') out.critic = r.critic;
+  if (r.modes && typeof r.modes === 'object' && !Array.isArray(r.modes)) {
+    const modes = Object.fromEntries(
+      Object.entries(r.modes as Record<string, unknown>).filter((e): e is [string, PlanMode] => isMode(e[1])),
+    );
+    if (Object.keys(modes).length) out.modes = modes;
+  }
+  if (r.paths && typeof r.paths === 'object' && !Array.isArray(r.paths)) {
+    const paths: Record<string, string[]> = {};
+    for (const [alias, list] of Object.entries(r.paths as Record<string, unknown>)) {
+      if (!Array.isArray(list)) continue;
+      const clean = list.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim());
+      if (clean.length) paths[alias] = clean;
+    }
+    if (Object.keys(paths).length) out.paths = paths;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** `prWatch.requiredChecks` as written: repo → check names (strings only, none empty); null when there's none. */
 export function cleanRequiredChecks(raw: unknown): Record<string, string[]> | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -524,7 +569,7 @@ export function saveConfig(config: WorkConfig): void {
 export function ensureConfig(): WorkConfig {
   const config = loadConfig();
   if (!config) {
-    throw new Error('Configuration not found. Run "work init" to set up.');
+    throw new Error('Configuration not found. Run "dirigent init" to set up.');
   }
   return config;
 }

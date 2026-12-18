@@ -5,7 +5,15 @@ import type { PrInfo } from '../../api/panes.js';
 import { DISPLAY_LABEL, displayStatus, formatDiffStat, agentName, owedClass } from '../../state/session-display.js';
 import { badgeClass, type BadgeTone } from '../../ui/index.js';
 import { relativeTime } from '../../utils/time.js';
-import { DEFAULT_ACCOUNT } from '../../state/accounts.js';
+import {
+  DEFAULT_ACCOUNT,
+  hasAccounts,
+  hasMultipleAccounts,
+  identityOf,
+  loggedInAsText,
+  showsAccountChip,
+  type KnownAccounts,
+} from '../../state/accounts.js';
 import { lastActiveAt, statusHint } from '../../state/session-display.js';
 import { railPillsFit, type RailPrMark } from '../../state/rail-row.js';
 import { prsBeyondStage, stagePhrase, stageTone, type PrStageKind } from '../../../../core/pr/pr-stage.js';
@@ -257,7 +265,7 @@ export function ContextChip({ session, quiet = false }: { session: SessionSummar
   const advice =
     level === 'ok'
       ? ''
-      : `\nNearly full: ${agentName(session)} will compact it soon. For the next task, start fresh (work tree … --fresh, or /clear).`;
+      : `\nNearly full: ${agentName(session)} will compact it soon. For the next task, start fresh (dirigent tree … --fresh, or /clear).`;
   return (
     <span
       className={`wd-ctx wd-ctx-${level}`}
@@ -425,7 +433,7 @@ export function OtherBranchChip({ session }: { session: SessionSummary }) {
       className={badgeClass('tag', 'warn', 'wd-other-branch')}
       title={
         (session.onOtherBranch ?? []).some((o) => o.noGit)
-          ? `Its folder has no git left in it: removing the worktree stopped halfway (a file in use). work tree ${session.target} ${session.branch} makes it again, with the files that were left.`
+          ? `Its folder has no git left in it: removing the worktree stopped halfway (a file in use). dirigent tree ${session.target} ${session.branch} makes it again, with the files that were left.`
           : `Started on ${session.branch}; its worktree is ${text} now. Ship, CI and the diffs use the branch that's checked out.`
       }
     >
@@ -435,13 +443,20 @@ export function OtherBranchChip({ session }: { session: SessionSummary }) {
 }
 
 /**
- * The Claude account a session runs on, when it isn't the default one (the session header's strip).
+ * The Claude account a session runs on (the session header's strip): one that isn't the default always, the default
+ * one too once several accounts exist (`accounts`, handed in: with one account there is nothing to tell apart). Its
+ * organisation follows the name when known ("default · Acme"); the tooltip says who it is logged in as.
  * A click opens Claude account… when it can (more than one account exists).
  */
-export function AccountChip({ session, onOpen }: { session: SessionSummary; onOpen?: () => void }) {
+export function AccountChip({ session, onOpen, accounts }: { session: SessionSummary; onOpen?: () => void; accounts?: KnownAccounts }) {
   const account = session.account ?? DEFAULT_ACCOUNT;
-  if (account === DEFAULT_ACCOUNT) return null;
-  const title = `Its ${agentName(session)} runs on the “${account}” account.` + (onOpen ? ' Click to change it.' : '');
+  // The accounts handed in are those of an agent that has them: a session of another agent (no accounts) is not on one.
+  const known = hasAccounts(session) ? accounts : null;
+  if (!showsAccountChip(account, hasMultipleAccounts(known))) return null;
+  const identity = identityOf(known, account);
+  const who = loggedInAsText(identity);
+  const title =
+    `Its ${agentName(session)} runs on the “${account}” account.` + (who ? ` ${who}` : '') + (onOpen ? ' Click to change it.' : '');
   // The status line's chip style (the stack chip's): muted text, the account a link when it opens the dialog.
   return (
     <span className="wd-stack wd-account-chip" title={title}>
@@ -453,6 +468,7 @@ export function AccountChip({ session, onOpen }: { session: SessionSummary; onOp
       ) : (
         <span className="wd-overlap-name">{account}</span>
       )}
+      {identity?.organization && <span className="wd-account-org"> · {identity.organization}</span>}
     </span>
   );
 }

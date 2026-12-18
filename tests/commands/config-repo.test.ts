@@ -6,7 +6,7 @@ import { loadConfig, saveConfig } from '../../src/core/platform/config.js';
 import { configCommand } from '../../src/commands/config.js';
 import { parseRepoSetting } from '../../src/commands/shared/config-repo.js';
 
-/** `work config repo | ignore | root`: the Repos page's per-repo Settings, Ignore and folders to scan, on config.json. */
+/** `dirigent config repo | ignore | root`: the Repos page's per-repo Settings, Ignore and folders to scan, on config.json. */
 
 let home: string;
 let repoDir: string;
@@ -36,6 +36,8 @@ const run = (action: string, extra: string[], opts: Record<string, unknown> = {}
 /** What these tests read of config.json. */
 type Raw = {
   devCommands?: unknown;
+  setupScripts?: unknown;
+  archiveScripts?: unknown;
   reviews: { projects: unknown };
   prWatch: { requiredChecks: unknown };
   ignoredRepos?: unknown;
@@ -43,7 +45,7 @@ type Raw = {
 };
 const raw = () => JSON.parse(fs.readFileSync(path.join(home, '.work', 'config.json'), 'utf8')) as Raw;
 
-describe('work config repo', () => {
+describe('dirigent config repo', () => {
   it('shows its settings; --json gives them', async () => {
     await run('repo', ['api'], { json: true });
     expect(JSON.parse(out.join(''))).toMatchObject({ alias: 'api', path: repoDir, devCommand: null, reviews: null });
@@ -58,6 +60,20 @@ describe('work config repo', () => {
     await run('repo', ['api'], { unset: ['devCommand'] });
     expect(raw().devCommands).toBeUndefined();
     expect(loadConfig()!.repos.api).toBe(repoDir);
+  });
+
+  it('shows and sets setupScript and archiveScript, --unset takes them out', async () => {
+    await run('repo', ['api'], { set: ['setupScript=npm ci && npm run build', 'archiveScript=./bye.sh'] });
+    expect(process.exitCode).toBeUndefined();
+    expect(raw().setupScripts).toEqual({ api: 'npm ci && npm run build' });
+    expect(raw().archiveScripts).toEqual({ api: './bye.sh' });
+    expect(out.join('\n')).toContain('npm ci && npm run build');
+    out.length = 0;
+    await run('repo', ['api'], { json: true });
+    expect(JSON.parse(out.join(''))).toMatchObject({ setupScript: 'npm ci && npm run build', archiveScript: './bye.sh' });
+    await run('repo', ['api'], { unset: ['setupScript', 'archiveScript'] });
+    expect(raw().setupScripts).toBeUndefined();
+    expect(raw().archiveScripts).toBeUndefined();
   });
 
   it('a value that does not fit, an unknown key or repo: refused, exit 1', async () => {
@@ -79,7 +95,7 @@ describe('work config repo', () => {
   });
 });
 
-describe('work config ignore / root', () => {
+describe('dirigent config ignore / root', () => {
   it('ignore and --off', async () => {
     const other = path.join(home, 'repos', 'old');
     await run('ignore', [other]);

@@ -34,7 +34,7 @@ interface Props {
   title?: string;
   /** Called with the new session id on successful create; `started` when
    *  Claude was started with the prompt (open its terminal). */
-  onCreated: (sessionId: string, result?: { started?: 'started' | 'queued'; warnings?: string[] }) => void;
+  onCreated: (sessionId: string, result?: { started?: 'started' | 'queued' | 'after-setup'; warnings?: string[] }) => void;
   onClose: () => void;
   /** The Repos page, for a project that isn't in the list yet. */
   onManageRepos?: () => void;
@@ -128,7 +128,7 @@ export function NewWorktreeModal({
   const [branchTyped, setBranchTyped] = useState<string | null>(initial?.branch ?? null);
   const [base, setBase] = useState(initial?.base ?? '');
   const [prompt, setPrompt] = useState(initial?.prompt ?? '');
-  // Images pasted into the prompt, `[Image #N]` where each went (as Claude Code shows them); kept by work web at once,
+  // Images pasted into the prompt, `[Image #N]` where each went (as Claude Code shows them); kept by dirigent web at once,
   // so the clipboard is yours again, until the session's agent starts and takes them in.
   const [images, setImages] = useState<PastedImage[]>([]);
   const imageCount = useRef(0);
@@ -172,7 +172,7 @@ export function NewWorktreeModal({
   };
   const imagesPending = images.some((i) => !i.id && !i.error && prompt.includes(imageMarker(i.n)));
   const [name, setName] = useState('');
-  // It may start and drive sessions of its own: ticking it is the grant (`work coordinate --on`).
+  // It may start and drive sessions of its own: ticking it is the grant (`dirigent coordinate --on`).
   const [coordinate, setCoordinate] = useState(false);
   const [more, setMore] = useState(!!initial?.base);
   // Claude accounts: a pick shows only when there is more than one (the default is preselected); with one, a link to add another.
@@ -274,8 +274,10 @@ export function NewWorktreeModal({
     fetchProjects().then(
       (p) => {
         setProjects(p);
-        // Default target to the first project if nothing prefilled.
-        if (p.singles[0]) setTarget((t) => t || p.singles[0].name);
+        // Nothing prefilled: the project is yours to pick (the first in the list was a guess you typed past),
+        // unless there is only one.
+        const only = p.singles.length + p.groups.length === 1 ? (p.singles[0] ?? p.groups[0]) : undefined;
+        if (only) setTarget((t) => t || only.name);
       },
       () => setProjects({ singles: [], groups: [] }),
     );
@@ -288,7 +290,7 @@ export function NewWorktreeModal({
   // and would focus a stale ref or nothing when fetchProjects was slow.)
   useEffect(() => {
     if (!projects) return;
-    // A project already there (prefilled, or the first by default): what to do is what's left to say.
+    // A project already there (prefilled, or the only one): what to do is what's left to say; else the project first.
     (target && promptRef.current ? promptRef.current : firstFocusRef.current)?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the projects have come
   }, [projects]);
@@ -306,7 +308,7 @@ export function NewWorktreeModal({
       setError('Pick a project.');
       return;
     }
-    // No branch: the project as it is, on its own checkout (`work tree <repo>`).
+    // No branch: the project as it is, on its own checkout (`dirigent tree <repo>`).
     if (!branch.trim() && isGroup) {
       setError(`${target} is a group: give it a branch (a group has no one checkout to open).`);
       return;
@@ -386,7 +388,11 @@ export function NewWorktreeModal({
             <ProjectPicker
               projects={targetOptions}
               value={target}
-              onChange={setTarget}
+              onChange={(name) => {
+                setTarget(name);
+                // Picked: on to what to do.
+                promptRef.current?.focus();
+              }}
               disabled={submitting || prLooking}
               inputRef={(el) => {
                 if (!initial?.target) firstFocusRef.current = el;

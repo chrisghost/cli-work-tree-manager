@@ -294,6 +294,23 @@ vi.mock('../../src/web/src/api/terminal-socket.js', () => ({
 const st = vi.hoisted(() => ({ style: undefined as TerminalStyle | undefined, marker: true }));
 vi.mock('../../src/web/src/state/appearance.js', () => ({ useTerminalStyle: () => st.style!, dictationMarkerOn: () => st.marker }));
 
+// The setup state a "Setting up" refusal waits on, and the events it listens for (captured, called by the test).
+const setup = vi.hoisted(() => ({
+  fetchSetupState: vi.fn(),
+  sse: { url: undefined as string | null | undefined, events: {} as Record<string, (d?: unknown) => void> },
+}));
+vi.mock('../../src/web/src/api/panes.js', async (orig) => ({
+  ...(await orig<typeof import('../../src/web/src/api/panes.js')>()),
+  fetchSetupState: setup.fetchSetupState,
+}));
+vi.mock('../../src/web/src/api/events.js', async (orig) => ({
+  ...(await orig<typeof import('../../src/web/src/api/events.js')>()),
+  useSse: (url: string | null, handlers: { events?: Record<string, (d?: unknown) => void> }) => {
+    setup.sse.url = url;
+    setup.sse.events = handlers.events ?? {};
+  },
+}));
+
 // ---- WebSocket fake ----------------------------------------------------------
 
 type Listener = (e: { data?: unknown }) => void;
@@ -349,12 +366,14 @@ import {
   WRITE_PIECE,
   openLink,
 } from '../../src/web/src/components/Terminal/PtyView.js';
+import { SETTING_UP } from '../../src/core/pty/start-refused.js';
 import { ACK_EVERY } from '../../src/core/pty/flow-control.js';
 import { WEBGL_RETRY_MS } from '../../src/web/src/state/webgl-recovery.js';
 import { requestTerminalReconnect } from '../../src/web/src/state/terminal-reconnect.js';
 import { FIT_MIN_MS } from '../../src/web/src/state/fit-scheduler.js';
 import { TYPING_CLASS, TYPING_QUIET_MS } from '../../src/web/src/state/typing-quiet.js';
 import { WEBGL_RELEASE_MS } from '../../src/web/src/state/webgl-renderer.js';
+import { HIDDEN_PACE_MS } from '../../src/web/src/state/output-pace.js';
 import { FONT_SETTLE_MS } from '../../src/web/src/state/font-settle.js';
 import { FakeRecognition } from './dictation-fake.js';
 import { DEFAULT_TERMINAL_STYLE, TERMINAL_THEMES, type TerminalStyle } from '../../src/core/settings/terminal-style.js';
@@ -706,6 +725,105 @@ describe('PtyView', () => {
       const third = FakeWebSocket.instances[2];
       act(() => third.control({ type: 'replay', data: 'x', cols: 10, rows: 5 }));
       expect(cover()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a start refused while the setup script runs says so, and connects by itself once it ends (an event, or the 5 s poll)', async () => {
+    vi.useFakeTimers();
+    try {
+      setup.fetchSetupState.mockReset();
+      setup.fetchSetupState.mockResolvedValue({ run: { state: 'running' } });
+      const { ws } = mount();
+      ws.serverOpen();
+      act(() => ws.control({ type: 'error', message: SETTING_UP, final: true }));
+      act(() => ws.serverClose());
+      expect(container.querySelector('.wd-pty-failed')!.textContent).toContain(SETTING_UP);
+      expect(container.querySelector('.wd-pty-failed')!.textContent).toContain('connects by itself');
+      expect(setup.sse.url).toBe('/events');
+      // Another session's setup ending is not ours.
+      await act(async () => setup.sse.events['setup-changed']({ sessionId: 'other' }));
+      expect(setup.fetchSetupState).not.toHaveBeenCalled();
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      // Ours, but still running: it keeps waiting.
+      await act(async () => setup.sse.events['setup-changed']({ sessionId: 's1' }));
+      expect(setup.fetchSetupState).toHaveBeenCalledTimes(1);
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      // Ours, and it ended: one reconnect.
+      setup.fetchSetupState.mockResolvedValue({ run: { state: 'ok' } });
+      await act(async () => setup.sse.events['setup-changed']({ sessionId: 's1' }));
+      expect(FakeWebSocket.instances).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('two triggers while a check is outstanding make one request and one reconnect', async () => {
+    vi.useFakeTimers();
+    try {
+      setup.fetchSetupState.mockReset();
+      let answer: (v: unknown) => void = () => {};
+      setup.fetchSetupState.mockReturnValue(new Promise((r) => (answer = r)));
+      const { ws } = mount();
+      ws.serverOpen();
+      act(() => ws.control({ type: 'error', message: SETTING_UP, final: true }));
+      act(() => ws.serverClose());
+      await act(async () => setup.sse.events['setup-changed']({ sessionId: 's1' }));
+      await act(async () => setup.sse.events['sessions-changed']());
+      expect(setup.fetchSetupState).toHaveBeenCalledTimes(1);
+      await act(async () => answer({ run: { state: 'ok' } }));
+      expect(FakeWebSocket.instances).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('an answer that arrives after the session changed does nothing', async () => {
+    vi.useFakeTimers();
+    try {
+      setup.fetchSetupState.mockReset();
+      let answer: (v: unknown) => void = () => {};
+      setup.fetchSetupState.mockReturnValue(new Promise((r) => (answer = r)));
+      const { ws } = mount();
+      ws.serverOpen();
+      act(() => ws.control({ type: 'error', message: SETTING_UP, final: true }));
+      act(() => ws.serverClose());
+      await act(async () => setup.sse.events['setup-changed']({ sessionId: 's1' }));
+      act(() => root.render(createElement(PtyView, { sessionId: 's2' })));
+      const sockets = FakeWebSocket.instances.length;
+      await act(async () => answer({ run: { state: 'ok' } }));
+      expect(FakeWebSocket.instances).toHaveLength(sockets);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a missed setup event does not leave the tab waiting: it looks every 5 s while refused, and stops once it is not', async () => {
+    vi.useFakeTimers();
+    try {
+      setup.fetchSetupState.mockReset();
+      setup.fetchSetupState.mockResolvedValue({ run: { state: 'running' } });
+      const { ws } = mount();
+      ws.serverOpen();
+      act(() => ws.control({ type: 'error', message: SETTING_UP, final: true }));
+      act(() => ws.serverClose());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(setup.fetchSetupState).toHaveBeenCalledTimes(1);
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      setup.fetchSetupState.mockResolvedValue({ run: null });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(FakeWebSocket.instances).toHaveLength(2);
+      // Connecting again: no refusal, so no more polling.
+      const calls = setup.fetchSetupState.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(setup.fetchSetupState.mock.calls.length).toBe(calls);
     } finally {
       vi.useRealTimers();
     }
@@ -2431,5 +2549,101 @@ describe('PtyView: a dictated message to an agent says so (DICTATED_MARKER)', ()
     expect(box()!.value).toBe('half a thought');
     key({ key: 'Enter', altKey: true });
     expect(inputs(ws)).toEqual([{ type: 'input', data: `${MARK}half a thought` }]);
+  });
+});
+
+describe('PtyView: hidden in the deck, it draws its output once a second (output-pace.ts)', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  /** Connected, its screen drawn, then hidden; what it wrote and sent until then forgotten. */
+  const hiddenTerminal = () => {
+    const { ws, term } = mount();
+    ws.serverOpen();
+    act(() => ws.control({ type: 'replay', data: '', cols: h.FIT.cols, rows: h.FIT.rows }));
+    act(() => root.render(createElement(PtyView, { sessionId: 's1', active: false })));
+    term.writes.length = 0;
+    ws.sent.length = 0;
+    return { ws, term };
+  };
+  const show = () => act(() => root.render(createElement(PtyView, { sessionId: 's1', active: true })));
+
+  it('holds what arrives and writes it as one write a second later; shown, it writes as output comes', () => {
+    const { ws, term } = hiddenTerminal();
+    act(() => ws.binary('one '));
+    act(() => ws.binary('two'));
+    expect(term.writes).toEqual([]);
+    act(() => void vi.advanceTimersByTime(HIDDEN_PACE_MS - 1));
+    expect(term.writes).toEqual([]);
+    act(() => void vi.advanceTimersByTime(1));
+    expect(term.writes).toEqual(['one two']);
+    show();
+    act(() => ws.binary('three'));
+    expect(term.writes).toEqual(['one two', 'three']);
+  });
+
+  it('writes at once output that asks the terminal something: its answer is not kept waiting', () => {
+    const { ws, term } = hiddenTerminal();
+    act(() => ws.binary('drawing'));
+    act(() => ws.binary('\x1b[6n'));
+    expect(term.writes).toEqual(['drawing\x1b[6n']);
+  });
+
+  it('acks what it held only once it is drawn', () => {
+    const { ws } = hiddenTerminal();
+    act(() => ws.binary('a'.repeat(ACK_EVERY)));
+    expect(ws.sent).toEqual([]);
+    act(() => void vi.advanceTimersByTime(HIDDEN_PACE_MS));
+    expect(ws.sent).toEqual([{ type: 'ack', chars: ACK_EVERY }]);
+  });
+
+  it('writes what it held before the line that says the session exited', () => {
+    const { ws, term } = hiddenTerminal();
+    act(() => ws.binary('held'));
+    act(() => ws.control({ type: 'exit', code: 0 }));
+    expect(term.writes[0]).toBe('held');
+    expect(term.writes[1]).toContain('session exited');
+  });
+
+  it('writes what it held before a screen it is sent', () => {
+    const { ws, term } = hiddenTerminal();
+    act(() => ws.binary('held'));
+    act(() => ws.control({ type: 'replay', data: 'SCREEN', cols: h.FIT.cols, rows: h.FIT.rows }));
+    expect(term.writes[0]).toBe('held');
+    expect(term.writes.join('')).toContain('SCREEN');
+    expect(term.writes.join('').indexOf('held')).toBeLessThan(term.writes.join('').indexOf('SCREEN'));
+  });
+
+  it('writes what it held when the connection closes', () => {
+    const { ws, term } = hiddenTerminal();
+    act(() => ws.binary('held'));
+    act(() => ws.serverClose());
+    expect(term.writes[0]).toBe('held');
+  });
+
+  it('shown again, what it held is parsed first, and only then is it fitted and its size sent', () => {
+    const { ws, term } = hiddenTerminal();
+    act(() => ws.binary('held'));
+    term.deferWrites = true;
+    show();
+    expect(term.writes).toEqual(['held']);
+    expect(ws.sent.filter((f) => (f as { type?: string }).type === 'resize')).toEqual([]);
+    act(() => term.parsed());
+    expect(ws.sent).toContainEqual({ type: 'resize', cols: term.cols, rows: term.rows });
+  });
+
+  it('shown again with nothing held, it is fitted at once', () => {
+    const { ws, term } = hiddenTerminal();
+    term.deferWrites = true;
+    show();
+    expect(ws.sent).toContainEqual({ type: 'resize', cols: term.cols, rows: term.rows });
+  });
+
+  it('writes nothing once it is gone', () => {
+    const { ws, term } = hiddenTerminal();
+    act(() => ws.binary('held'));
+    act(() => root.render(null));
+    act(() => void vi.advanceTimersByTime(HIDDEN_PACE_MS * 2));
+    expect(term.writes).toEqual([]);
   });
 });

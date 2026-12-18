@@ -46,7 +46,7 @@ describe('desktop: the macOS bundle’s Info.plist', () => {
     ]);
     const s = plistStrings(xml);
     expect(s).toMatchObject({
-      CFBundleName: 'work',
+      CFBundleName: 'Dirigent',
       // Permanent: a new id orphans every installed copy (and the privacy settings the user gave it).
       CFBundleIdentifier: 'hr.moberg.work-desktop',
       CFBundleVersion: '2.26.0',
@@ -62,6 +62,8 @@ describe('desktop: the macOS bundle’s Info.plist', () => {
     // The bundle id is the Tauri config's (velopack.mjs no longer passes --bundleId: exclusive with --plist).
     const conf = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop', 'src-tauri', 'tauri.conf.json'), 'utf8'));
     expect(s.CFBundleIdentifier).toBe(conf.identifier);
+    // One name in the menu bar and in the menu's own items (Tauri's default menu takes productName).
+    expect(s.CFBundleName).toBe(conf.productName);
   });
 
   it('the short version is the numbers only, as vpk writes it', () => {
@@ -87,7 +89,7 @@ describe('desktop: the macOS bundle’s Info.plist', () => {
     const bin = path.join(tmp, 'work-desktop');
     fs.writeFileSync(bin, 'binary');
     const icon = path.join(ROOT, 'desktop', 'src-tauri', 'icons-dev', 'icon.icns');
-    const app = writeDevAppBundle({ binary: bin, appDir: path.join(tmp, 'work dev.app'), icon, version: '0.0.0' });
+    const app = writeDevAppBundle({ binary: bin, appDir: path.join(tmp, 'dirigent dev.app'), icon, version: '0.0.0' });
     expect(fs.readFileSync(path.join(app, 'Contents', 'MacOS', 'work-desktop'), 'utf8')).toBe('binary');
     expect(fs.existsSync(path.join(app, 'Contents', 'Resources', 'icon.icns'))).toBe(true);
     const s = plistStrings(fs.readFileSync(path.join(app, 'Contents', 'Info.plist'), 'utf8'));

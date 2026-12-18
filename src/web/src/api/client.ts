@@ -6,7 +6,7 @@ export type { SessionBranchSpan, SessionBranchWire, SessionCommit } from '../../
 import type { SnoozeChoice } from '../../../core/rail/snooze.js';
 import { trackArchive } from './archive-pending.js';
 import { archiveQuestion } from '../state/archive-view.js';
-import { ask } from '../state/ask.js';
+import { ask, type AskOptions } from '../state/ask.js';
 import type {
   ActivityState,
   AnswerRequest,
@@ -118,7 +118,7 @@ export interface SessionSummary {
   draftCount?: number;
   commentCount?: number;
   claudeCount?: number;
-  /** True when *our* `work web` PTY pool spawned a Claude for this session. */
+  /** True when *our* `dirigent web` PTY pool spawned a Claude for this session. */
   ptyStatus?: PtyStatus;
   /** ms-since-epoch of Claude's most recent transcript write for this
    *  worktree — picks up any Claude on the box, not just our pool. */
@@ -129,7 +129,7 @@ export interface SessionSummary {
    *  once the UserPromptSubmit hook fires inside a live Claude here. */
   pendingForClaudeCount?: number;
   /** Hook-driven agent status (attention inbox); null/absent until the
-   *  session's Claude fires a hook under a full `work web`. */
+   *  session's Claude fires a hook under a full `dirigent web`. */
   attention?: SessionAttention | null;
   /** Working-tree change vs HEAD across the session's repos (tracked
    *  numstat + untracked files). Null until computed — the server fills it
@@ -186,6 +186,8 @@ export interface SessionSummary {
   prStage?: import('../../../core/api-types.js').PrStageWire;
   /** Its own review (its Review tab): being prepared, ready or failed, and whether you have looked since. */
   localReview?: import('../../../core/api-types.js').SessionLocalReviewWire;
+  /** Its plan (its Plan tab): to review, changes asked or approved, and whether you have looked since it came in. */
+  plan?: import('../../../core/plan/plan-types.js').SessionPlanWire;
 }
 
 // ---- Ship / archive ---------------------------------------------------
@@ -215,20 +217,25 @@ export async function setArchived(
   confirm: Confirm = ask,
   opts: { name?: string; asked?: boolean } = {},
 ): Promise<{ ok: true; warnings?: string[] }> {
-  if (archived && !opts.asked && !(await confirm(archiveQuestion(opts.name)))) {
+  if (archived && !opts.asked && !(await confirm(archiveQuestion(opts.name), { ok: 'Archive' }))) {
     throw Object.assign(new Error('Not archived'), { cancelled: true });
   }
   // Every caller's button shows it running, wherever you come back to it.
-  return trackArchive(sessionId, archived, sendArchived(sessionId, archived, confirm));
+  return trackArchive(sessionId, archived, sendArchived(sessionId, archived, confirm, opts.name));
 }
 
 /** An archive the user called off ("Archive it anyway?" → Cancel): their choice, not a failure to show. */
 export const archiveCancelled = (err: unknown): boolean => (err as { cancelled?: unknown } | null)?.cancelled === true;
 
-/** A yes/no question, answered now or later. */
-type Confirm = (question: string) => boolean | Promise<boolean>;
+/** A yes/no question, answered now or later: its text, and how it reads besides (a title, what it lists, its OK). */
+type Confirm = (question: string, opts?: AskOptions) => boolean | Promise<boolean>;
 
-async function sendArchived(sessionId: string, archived: boolean, confirm: Confirm): Promise<{ ok: true; warnings?: string[] }> {
+async function sendArchived(
+  sessionId: string,
+  archived: boolean,
+  confirm: Confirm,
+  name?: string,
+): Promise<{ ok: true; warnings?: string[] }> {
   const url = `/api/sessions/${encodeURIComponent(sessionId)}/archive`;
   const send = (force: boolean, stopHolders = false) =>
     fetch(url, {
@@ -242,14 +249,15 @@ async function sendArchived(sessionId: string, archived: boolean, confirm: Confi
     const body = (await res.json().catch(() => ({}))) as { holders?: string[]; error?: string };
     const holders = body.holders ?? [];
     if (holders.length === 0) throw new Error(body.error ?? `409 for ${url}`);
-    if (!(await confirm(`Still running from its old folder:\n\n• ${holders.join('\n• ')}\n\nStop it and restore?`))) {
+    if (!(await confirm('Still running from its old folder:', { title: 'Stop it and restore?', items: holders, ok: 'Stop and restore' }))) {
       throw Object.assign(new Error(body.error ?? 'Not restored'), { cancelled: true });
     }
     res = await send(false, true);
   } else if (res.status === 409) {
     const body = (await res.json().catch(() => ({}))) as { blocked?: string[]; error?: string };
     const waiting = body.blocked ?? [];
-    if (!(await confirm(`Still waiting in this session:\n\n• ${waiting.join('\n• ')}\n\nArchive it anyway?`))) {
+    const title = `Archive ${name ? `“${name}”` : 'it'} anyway?`;
+    if (!(await confirm('Still waiting in this session:', { title, items: waiting, ok: 'Archive anyway', danger: true }))) {
       throw Object.assign(new Error(`Not archived: ${waiting.join('; ')}`), { cancelled: true });
     }
     res = await send(true);
@@ -259,16 +267,16 @@ async function sendArchived(sessionId: string, archived: boolean, confirm: Confi
   // A Restore's warnings (a repo not in your config any more, so not set up): told to the dashboard, whichever
   // button restored it (the header, a row, the bulk bar, a conversation hit, the rail's menu).
   const warnings = Array.isArray(json.warnings) ? json.warnings.filter((w): w is string => typeof w === 'string') : [];
-  if (warnings.length) announceRestoreWarnings(sessionId, warnings);
+  if (warnings.length) announceRestoreWarnings(sessionId, warnings, archived ? 'Archived' : 'Restored');
   return warnings.length ? { ok: true, warnings } : { ok: true };
 }
 
-/** The event a Restore's warnings go out as (`RESTORE_WARNINGS`, detail `{sessionId, warnings}`); DashboardApp shows them. */
+/** The event a Restore's warnings go out as (`RESTORE_WARNINGS`, detail `{sessionId, warnings, what}`: what is 'Archived' or 'Restored'); DashboardApp shows them. */
 export const RESTORE_WARNINGS = 'work:restore-warnings';
 
-function announceRestoreWarnings(sessionId: string, warnings: string[]): void {
+function announceRestoreWarnings(sessionId: string, warnings: string[], what: 'Archived' | 'Restored'): void {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(RESTORE_WARNINGS, { detail: { sessionId, warnings } }));
+  window.dispatchEvent(new CustomEvent(RESTORE_WARNINGS, { detail: { sessionId, warnings, what } }));
 }
 
 /**
@@ -584,7 +592,7 @@ interface ScopeDiff {
 }
 
 /** Returns the boot payload when the page was opened as a static file
- *  rather than served by `wd -c` / `work web`. */
+ *  rather than served by `wd -c` / `dirigent web`. */
 function getBoot(): StaticBoot | null {
   const w = window as unknown as { __WD_BOOT__?: StaticBoot };
   return w.__WD_BOOT__ ?? null;
@@ -595,9 +603,9 @@ export function isStaticMode(): boolean {
 }
 export interface DashboardContext {
   mode: 'dashboard';
-  /** The dev server (`work web --dev`): this checkout's build beside the real work web. */
+  /** The dev server (`dirigent web --dev`): this checkout's build beside the real dirigent web. */
   dev?: boolean;
-  /** The demo world (`work web --demo`, or one work web started for the tour): nothing in it is real. */
+  /** The demo world (`dirigent web --demo`, or one dirigent web started for the tour): nothing in it is real. */
   demo?: boolean;
   /** A demo world started for the guided tour: the dashboard to go back to when it ends (guided-tour.md). */
   tour?: { returnTo: string };
@@ -650,9 +658,9 @@ export function staticHasBranchScope(): boolean {
 export type CheckpointRangeEnd = number | 'working';
 
 /**
- * Fetch a diff for a registered scope from the shared `work web` server.
+ * Fetch a diff for a registered scope from the shared `dirigent web` server.
  * Used by URLs like `/diff/<hash>` and `/review/<hash>` where the SPA is
- * served by `work web` and a `wd` invocation has registered the scope.
+ * served by `dirigent web` and a `wd` invocation has registered the scope.
  *
  * When `range` is provided, the server resolves each endpoint to the
  * commit captured at that checkpoint and returns a diff between them
@@ -687,7 +695,7 @@ export interface FileLinesResult {
 }
 
 /** Fetch a range of file lines to reveal unchanged context around a hunk.
- *  `hash` selects the scope-mounted endpoint (`work web`); pass undefined
+ *  `hash` selects the scope-mounted endpoint (`dirigent web`); pass undefined
  *  for the standalone diff-server route. `ref` is omitted for the common
  *  working-tree case. */
 export function fetchFileLines(
@@ -794,7 +802,7 @@ export interface RepoData {
   root: string;
   files: ParsedFile[];
   /** Per-repo parent branch the diff was computed against. Present on
-   *  scope and session diffs from `work web`; absent on static boot. For
+   *  scope and session diffs from `dirigent web`; absent on static boot. For
    *  group worktrees, sub-repos may have different parents — UI labels
    *  can show this value rather than the top-level `resolvedBase`
    *  (which is just the primary repo's value, for the sidebar header). */
@@ -991,6 +999,86 @@ export const sendSessionReviewNotes = (sessionId: string, ids: string[]): Promis
 /** Hand a session review's recommendation to its agent, with what you decided (empty: it is asked to lay the question out). */
 export const sendSessionReviewRecommendation = (sessionId: string, decision: string): Promise<{ decided: boolean }> =>
   reviewCall<{ decided: boolean }>(sessionId, '/recommendation', decision.trim() ? { decision: decision.trim() } : {});
+
+// ---- A session's plan (its Plan tab; session-plan-routes.ts) -------------------------------------------------------
+
+type PlanWire = import('../../../core/plan/plan-types.js').PlanWire;
+type PlanMode = import('../../../core/plan/plan-types.js').PlanMode;
+type PlanCritic = import('../../../core/plan/plan-types.js').PlanRecord['critic'];
+
+/** GET …/plan/revision/:n — an earlier revision, to read. */
+export interface PlanRevisionWire {
+  rev: number;
+  at: string;
+  plan: import('../../../core/plan/plan-types.js').Plan;
+  lint: Array<import('../../../core/plan/plan-types.js').LintFinding & { label: string }>;
+  elements: import('../../../core/plan/plan-types.js').PlanElementWire[];
+}
+
+/** A plan route: GET without a body, POST with one; a refusal (409 and the like) rejects with the server's words. */
+async function planCall<T>(sessionId: string, tail: string, body?: unknown): Promise<T> {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/plan${tail}`, {
+    ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  });
+  const out = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(out.error ?? `failed (${res.status})`);
+  return out;
+}
+/** The session's plan mode and its plan as the tab shows it (none submitted: `current` null). */
+export const fetchSessionPlan = (sessionId: string): Promise<PlanWire> => planCall(sessionId, '');
+/** An earlier revision of it, to read. */
+export const fetchPlanRevision = (sessionId: string, n: number): Promise<PlanRevisionWire> => planCall(sessionId, `/revision/${n}`);
+/** The plan against what the session changed; `{none: true}` with no plan. */
+export const fetchPlanResult = (sessionId: string): Promise<import('../../../core/plan/plan-types.js').PlanResult | { none: true }> =>
+  planCall(sessionId, '/result');
+/** Where the plan's export is (Markdown with its answers, or the plan's JSON). */
+export const planExportUrl = (sessionId: string, format: 'md' | 'json'): string =>
+  `/api/sessions/${encodeURIComponent(sessionId)}/plan/export?format=${format}`;
+/** The plan's export as text (Copy as Markdown). */
+export async function fetchPlanExport(sessionId: string, format: 'md' | 'json' = 'md'): Promise<string> {
+  const res = await fetch(planExportUrl(sessionId, format));
+  const text = await res.text();
+  if (!res.ok) {
+    let error: string | undefined;
+    try {
+      error = (JSON.parse(text) as { error?: string }).error;
+    } catch {
+      /* not JSON: say the status */
+    }
+    throw new Error(error ?? `failed (${res.status})`);
+  }
+  return text;
+}
+/** Comment on an element of the current revision, or reply in a thread (`parentId`). */
+export const postPlanComment = (
+  sessionId: string,
+  input: { anchor?: string; body: string; parentId?: string },
+): Promise<{ ok: true; thread: import('../../../core/plan/plan-types.js').Thread }> => planCall(sessionId, '/comment', input);
+/** Resolve a thread, or open it again. */
+export const postPlanResolve = (sessionId: string, id: string, resolved: boolean): Promise<{ ok: true }> =>
+  planCall(sessionId, '/resolve', { id, resolved });
+/** Answer a decision (its id, the option's id), with a note. */
+export const postPlanAnswer = (sessionId: string, decision: string, option: string, note?: string): Promise<{ ok: true }> =>
+  planCall(sessionId, '/answer', { decision, option, ...(note?.trim() ? { note: note.trim() } : {}) });
+/** You looked at the plan: it leaves the Inbox's "new". Never throws: a mark that fails is asked again next time. */
+export const postPlanSeen = (sessionId: string): Promise<void> =>
+  planCall(sessionId, '/seen', {}).then(
+    () => undefined,
+    () => undefined,
+  );
+/** Send the plan back with your unsent comments; answers the revision and how many went. */
+export const postPlanRequestChanges = (
+  sessionId: string,
+  rev: number,
+): Promise<{ ok: true; rev: number; sent: number; delivered?: boolean; held?: string }> => planCall(sessionId, '/request-changes', { rev });
+/** Approve revision `rev`, the one the page shows (refused once the agent handed in another): the agent may edit. */
+export const postPlanApprove = (sessionId: string, rev: number): Promise<{ ok: true; rev: number; delivered?: boolean; held?: string }> =>
+  planCall(sessionId, '/approve', { rev });
+/** The session's own plan mode; null: the repo's or the global setting. */
+export const postPlanMode = (sessionId: string, mode: PlanMode | null): Promise<{ ok: true; mode: PlanWire['mode'] }> =>
+  planCall(sessionId, '/mode', { mode });
+/** Have a second agent read the current revision again. */
+export const postPlanCritic = (sessionId: string): Promise<{ ok: true; critic: PlanCritic }> => planCall(sessionId, '/critic', {});
 
 /** What a session's agent and the things it started hold in memory now (a listing takes a second). */
 export async function fetchSessionProcesses(sessionId: string): Promise<import('../../../core/api-types.js').SessionProcessesWire> {
@@ -1225,7 +1313,7 @@ export async function devAction(sessionId: string, action: 'start' | 'stop'): Pr
   }
 }
 
-/** What GitHub says about the session's PRs (from work web's PR watch). */
+/** What GitHub says about the session's PRs (from dirigent web's PR watch). */
 export function fetchSessionCi(sessionId: string): Promise<SessionCi> {
   return getJson<SessionCi>(`/api/sessions/${encodeURIComponent(sessionId)}/ci`);
 }
@@ -1250,7 +1338,7 @@ export async function stopBackgroundCommands(sessionId: string): Promise<import(
   return body;
 }
 
-/** Set Tempo up from the app: the token is tried on Tempo, then kept by work web (never sent back). */
+/** Set Tempo up from the app: the token is tried on Tempo, then kept by dirigent web (never sent back). */
 export async function connectTempo(token: string, accountId?: string): Promise<{ accountId: string }> {
   const res = await fetch('/api/time/tempo', {
     method: 'POST',

@@ -24,7 +24,7 @@ import { CLAUDE_EVENT } from './hooks.js';
 export const SESSION_SETTINGS_NAME = 'claude-settings.json';
 
 /** What the Claudes work starts may run without asking: only what work itself confines (see claudeSessionSettings). */
-export const SESSION_ALLOW: readonly string[] = ['Bash(work child:*)', 'Bash(work report:*)'];
+export const SESSION_ALLOW: readonly string[] = ['work', 'dirigent'].flatMap((cli) => [`Bash(${cli} child:*)`, `Bash(${cli} report:*)`]);
 
 export const sessionSettingsPath = (): string => path.join(getConfigDir(), SESSION_SETTINGS_NAME);
 
@@ -48,6 +48,13 @@ export function claudeSessionSettings(o: { statusLine: boolean; invocation?: Wor
     {
       matcher: 'AskUserQuestion',
       hooks: [{ type: 'command', command: workCommand(['hook', 'question-open'], o.invocation), timeout: 10 }],
+    },
+    // …and its file edits, held until its plan is approved when a plan mode holds for it (hook.ts editGateOutput). In
+    // every session's file, so a mode turned on later needs no restart. It only refuses or says nothing — never allows,
+    // which would skip Claude Code's own permission prompt — and lets the edit through on any error of its own.
+    {
+      matcher: 'Edit|Write|NotebookEdit',
+      hooks: [{ type: 'command', command: workCommand(['hook', 'edit-gate'], o.invocation), timeout: 5 }],
     },
   ];
   hooks.PostToolUse = [

@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkedOutBranch } from '../git/git-head.js';
-import { loadConfig } from '../platform/config.js';
+import { loadConfig, type WorkConfig } from '../platform/config.js';
+import { report } from '../platform/report.js';
+import { cancelSetup, runArchiveScripts, scriptsFor, setupStopped } from '../worktree/repo-scripts.js';
 import { agentOf } from '../agents/index.js';
 import { examineWorktree, normPath, type CleanupSession } from '../cleanup/cleanup.js';
 import { loadHistory, setSessionArchived, type WorktreeSession } from '../sessions/history.js';
@@ -66,14 +68,59 @@ export async function archiveMergedSession(
   const out = await archiveSession(s, deps, { merged: true, unattended: true, by: 'pr-merged' });
   onChanged();
   if (!out.ok) throw new Error(out.message);
+  // An archive script that failed didn't hold it up: said where reports go (dirigent web: the debug log). The PR watch's
+  // Activity note shows only `kept` and `branches` (a known gap, .claude/references/work/repo-scripts.md).
+  for (const w of out.warnings ?? []) report('warn', w);
   return { ...(out.kept ? { kept: out.kept } : {}), ...(out.branches ? { branches: out.branches } : {}) };
+}
+
+/** The folders its repos' archive scripts would run in now (`only`: just those repos): each one's worktree still
+ *  there (a worktree already gone has nothing to run one in). */
+export function archiveScriptFolders(s: WorktreeSession, cfg: WorkConfig | null, only?: readonly string[]): string[] {
+  return scriptsFor('archive', s, cfg, only)
+    .map((e) => e.cwd)
+    .filter((p) => fs.existsSync(p));
+}
+
+/**
+ * Before a worktree is removed (Archive, `dirigent remove`, Clean up's delete, the dashboard's delete): its repos'
+ * archive scripts, run in the folders still there (repo-scripts.ts, each bounded by its limit). `only`: just the
+ * repos whose worktree the removal takes (in a group, git removes each clean one though another is refused); `logGoes`:
+ * the session and its log go after (runArchiveScripts). `ran`: one ran, in `ranIn` (one of those git keeps afterwards
+ * is said); `warnings`: what failed. Never rejects: a script never stops a removal.
+ */
+export async function archiveScriptsBeforeRemoval(
+  s: WorktreeSession,
+  cfg: WorkConfig | null,
+  opts: { only?: readonly string[]; logGoes?: boolean } = {},
+): Promise<{ ran: boolean; ranIn: string[]; warnings: string[] }> {
+  try {
+    const ranIn = archiveScriptFolders(s, cfg, opts.only);
+    if (!ranIn.length) return { ran: false, ranIn, warnings: [] };
+    return { ran: true, ranIn, warnings: await runArchiveScripts(s, cfg, opts) };
+  } catch (err) {
+    logSwallowed(`archive scripts of ${sessionIdFor(s)}`, err);
+    return { ran: false, ranIn: [], warnings: [`The archive script could not run: ${(err as Error).message}`] };
+  }
+}
+
+/** Before a worktree is removed: its setup script, if one still runs, is stopped and the agent start that waited
+ *  on it dropped (repo-scripts.ts); resolves once its process tree is gone or given up on (bounded: setupStopped), so
+ *  archive scripts and the removal never run beside it. Best-effort, logged: it never stops a removal. */
+export async function cancelSetupBeforeRemoval(id: string): Promise<void> {
+  try {
+    cancelSetup(id);
+  } catch (err) {
+    logSwallowed(`cancelling the setup script of ${id}`, err);
+  }
+  await setupStopped(id);
 }
 
 export interface ArchiveDepsOptions {
   /** Release other handles on its folders first (the web server's watchers,
    *  a Claude): Windows won't delete a folder something holds open. */
   release?: (sessionId: string) => Promise<void>;
-  /** How its worktree is removed (work web: in a child process, remove-child.ts — git's delete is synchronous). */
+  /** How its worktree is removed (dirigent web: in a child process, remove-child.ts — git's delete is synchronous). */
   removeWorktree?: (s: WorktreeSession) => Promise<boolean>;
   /** Its PRs, for the summary (the PR watch's cache). */
   prs?: (sessionId: string) => ArchivedPr[];
@@ -85,7 +132,7 @@ export function defaultArchiveDeps(opts: ArchiveDepsOptions = {}): ArchiveDeps {
   const run = opts.run ?? defaultRunner;
   const config = () => {
     const c = loadConfig();
-    if (!c) throw new Error('No config: run `work init` first.');
+    if (!c) throw new Error('No config: run `dirigent init` first.');
     return c;
   };
   return {
@@ -95,9 +142,9 @@ export function defaultArchiveDeps(opts: ArchiveDepsOptions = {}): ArchiveDeps {
     },
     removable: async (s, { uncommittedSaved = false } = {}) => {
       const cfg = loadConfig();
-      if (!cfg) return { ok: false, reason: 'no work config to check it against' };
+      if (!cfg) return { ok: false, reason: 'no dirigent config to check it against' };
       const repos = Object.values(cfg.repos).map(normPath);
-      // A session on a repo's own checkout (`work tree <repo>` without a
+      // A session on a repo's own checkout (`dirigent tree <repo>` without a
       // branch) points at the repo itself: that folder is never removed.
       if (s.paths.some((p) => repos.includes(normPath(p)))) return { ok: false, reason: "it is the repo's own checkout" };
       if (s.paths.every((p) => !fs.existsSync(p))) return { ok: true, reason: 'already gone' };
@@ -175,6 +222,8 @@ export function defaultArchiveDeps(opts: ArchiveDepsOptions = {}): ArchiveDeps {
       };
     },
     stopDev: (id) => void stopDev(id),
+    cancelSetup: cancelSetupBeforeRemoval,
+    runArchiveScript: (s) => archiveScriptsBeforeRemoval(s, loadConfig()),
     stopRunningFrom: (s) => stopRunningFrom(s.paths),
     runningFrom: (s) => runningFromNames(s.paths),
     heads: (s) => {

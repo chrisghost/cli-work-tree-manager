@@ -20,6 +20,8 @@ import {
   defaultAccountFolder,
   removeRefusal,
   sessionsElsewhere,
+  moveAllCopies,
+  COPY_NOTE,
   setupItemLine,
   setupSources,
 } from '../../../state/accounts.js';
@@ -84,7 +86,7 @@ interface Pending {
 /**
  * Claude accounts (`#/accounts`): every login work knows — its folder, whether it is logged in,
  * its last usage reading, which one new sessions use, who runs on it — and Add account…, Log in,
- * Make default and Remove, with the same core as `work account` (account-admin.ts). Logging in
+ * Make default and Remove, with the same core as `dirigent account` (account-admin.ts). Logging in
  * happens in a terminal on this page (AccountLoginPanel), not in yours.
  */
 export function AccountsTab({ api = httpAccounts, startAdding, onAddingShown, LoginPanel = AccountLoginPanel, now = Date.now }: Props) {
@@ -378,7 +380,7 @@ export function AccountsTab({ api = httpAccounts, startAdding, onAddingShown, Lo
                         )
                       }
                       disabled={busy !== null}
-                      title={`Moves the ${elsewhere} session(s) on other accounts to this one, with their conversations: a running Claude restarts on it at once (a working one's turn is interrupted)`}
+                      title={`Moves the ${elsewhere} session(s) on other accounts to this one, with their conversations: a running Claude restarts on it at once (a working one's turn is interrupted)${moveAllCopies(data, r.name) ? `. ${COPY_NOTE}` : ''}`}
                     >
                       {busy === `moveall:${r.name}` ? 'Moving…' : 'Move all sessions here'}
                     </Button>

@@ -86,6 +86,25 @@ describe('GET /api/accounts', () => {
     ]);
     expect(w.accounts[1].loggedIn).toBe(true);
     expect(w.accounts[0].loggedIn).toBe(process.platform === 'darwin' ? null : false);
+    // Nobody's .claude.json says who: no identity on the wire.
+    expect(w.accounts.some((a) => 'identity' in a)).toBe(false);
+  });
+
+  it('GET /api/accounts says who each account is logged in as, and leaves loggedIn as it was checked', async () => {
+    const work = path.join(home, '.claude-work');
+    fs.mkdirSync(work, { recursive: true });
+    saveConfig({ worktreesRoot: path.join(home, 'wt'), repos: {}, groups: {}, copyFiles: [], claudeAccounts: { work } });
+    const who = { emailAddress: 'ana@example.com', organizationName: 'Acme' };
+    fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ oauthAccount: who }));
+    fs.writeFileSync(path.join(work, '.claude.json'), JSON.stringify({ oauthAccount: who }));
+    const { app } = setup();
+    const w = (await (await app.request('/api/accounts')).json()) as AccountsWire;
+    expect(w.accounts.map((a) => [a.name, a.identity])).toEqual([
+      ['default', { email: 'ana@example.com', organization: 'Acme' }],
+      ['work', { email: 'ana@example.com', organization: 'Acme' }],
+    ]);
+    const unchecked = process.platform === 'darwin' ? null : false;
+    expect(w.accounts.map((a) => a.loggedIn)).toEqual([unchecked, unchecked]);
   });
 
   it('with no accounts configured, just the default', async () => {
@@ -225,7 +244,7 @@ describe('the Accounts page: add, default, remove, login', () => {
     expect(((await bad.json()) as { error: string }).error).toContain('not a valid account name');
     const taken = await call('POST', '/api/accounts', { name: 'work' });
     expect(((await taken.json()) as { error: string }).error).toContain('already an account');
-    // A folder inside work's own state is refused by the same rules as `work account add`.
+    // A folder inside work's own state is refused by the same rules as `dirigent account add`.
     const inside = await call('POST', '/api/accounts', { name: 'w2', folder: path.join(home, '.work', 'x') });
     expect(inside.status).toBe(400);
   });

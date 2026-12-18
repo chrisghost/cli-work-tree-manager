@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { answerSpecFrom } from './answer-keys.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,11 +17,12 @@ import { replyParts } from './terminal-replies.js';
 import { CATCH_UP_PARAM, FLOW_PARAM } from './flow-control.js';
 import { gridFromParams, validGrid, windowsPtyFor } from './terminal-size.js';
 import { resumeFromParams } from './resume.js';
-import { carryOn, doneInterrupted, pendingInterrupted } from './restart-carry-on.js';
+import { carryOn, doneInterrupted, pendingInterrupted, recordCarriedOn } from './restart-carry-on.js';
 import { agentById } from '../agents/index.js';
+import { typeWhenFree } from './prompt-gate.js';
 
 const ATTACH_PATH = /^\/ptys\/([^/?]+)\/attach(?:\?|$)/;
-const PTY_PATH = /^\/ptys\/([^/?]+)(\/write|\/screen|\/restart|\/halt|\/resume)?$/;
+const PTY_PATH = /^\/ptys\/([^/?]+)(\/write|\/type|\/answer|\/screen|\/restart|\/halt|\/resume)?$/;
 const MAX_BODY = 1024 * 1024;
 
 export interface PtyHostHandle {
@@ -68,9 +70,9 @@ function isSpawnSpec(v: unknown): v is SpawnSpec {
 
 /**
  * The PTY host: a small localhost-only server that owns every Claude PTY
- * so they survive `work web` restarts and rebuilds, and so any number of
- * clients (browser terminal via `work web`, a real terminal via
- * `work attach`) can attach to the same session.
+ * so they survive `dirigent web` restarts and rebuilds, and so any number of
+ * clients (browser terminal via `dirigent web`, a real terminal via
+ * `dirigent attach`) can attach to the same session.
  *
  * Auth: a random token written to `~/.work/pty-host.json` (user-only
  * readable location) must accompany every request — `x-work-token` header
@@ -99,13 +101,13 @@ export async function startPtyHost(opts: { registry?: PtyRegistry; restore?: boo
 
     try {
       if (req.method === 'GET' && url.pathname === '/health') {
-        // `work`: the release it runs (additive) — it outlives updates, so the dashboard can say when it's older.
+        // `dirigent`: the release it runs (additive) — it outlives updates, so the dashboard can say when it's older.
         return send(res, 200, { version: PROTOCOL_VERSION, pid: process.pid, features: HOST_FEATURES, work: VERSION });
       }
       if (req.method === 'GET' && url.pathname === '/ptys') {
         return send(res, 200, registry.list());
       }
-      // work web, for a page it checked: a one-time ticket to attach that terminal from that page's origin.
+      // dirigent web, for a page it checked: a one-time ticket to attach that terminal from that page's origin.
       if (req.method === 'POST' && url.pathname === '/tickets') {
         const body = (await readBody(req).catch(() => ({}))) as { id?: unknown; origin?: unknown };
         const ticket = typeof body.id === 'string' && typeof body.origin === 'string' ? tickets.issue(body.id, body.origin) : null;
@@ -138,6 +140,21 @@ export async function startPtyHost(opts: { registry?: PtyRegistry; restore?: boo
           const info = await registry.resume(id, isEnvDelta(body.agentEnv) ? body.agentEnv : undefined);
           return info ? send(res, 200, info) : send(res, 409, { error: 'not halted' });
         }
+        // Additive (HOST_FEATURES `type`): Dirigent's own typing, refused over your draft or while you type (prompt-gate.ts).
+        // Answered once it is decided — typed (the Enter follows within a moment) or why not.
+        if (m[2] === '/type' && req.method === 'POST') {
+          const body = (await readBody(req)) as { text?: unknown };
+          if (typeof body.text !== 'string' || !body.text) return send(res, 400, { error: 'text required' });
+          const r = await registry.typeIn(id, body.text);
+          return send(res, 200, r.typed ? { typed: true } : { typed: false, why: r.why });
+        }
+        // Additive (HOST_FEATURES `answer`): its permission prompt / question menu answered, the screen checked and the keys
+        // typed as one step behind the prompt gate (answer-keys.ts).
+        if (m[2] === '/answer' && req.method === 'POST') {
+          const spec = answerSpecFrom(await readBody(req));
+          if (!spec) return send(res, 400, { error: 'keys and a request or questions required' });
+          return send(res, 200, await registry.answer(id, spec));
+        }
         if (m[2] === '/write' && req.method === 'POST') {
           const body = (await readBody(req)) as { data?: unknown };
           if (typeof body.data !== 'string') return send(res, 400, { error: 'data required' });
@@ -169,7 +186,7 @@ export async function startPtyHost(opts: { registry?: PtyRegistry; restore?: boo
     const url = new URL(req.url ?? '/', 'http://localhost');
     const m = (req.url ?? '').match(ATTACH_PATH);
     const id = m ? decodeURIComponent(m[1]) : '';
-    // work web's relay and `work attach` bring the token; a dashboard page brings a ticket work web got for it.
+    // dirigent web's relay and `dirigent attach` bring the token; a dashboard page brings a ticket dirigent web got for it.
     const ticket = url.searchParams.get('ticket');
     const ok =
       !!m &&
@@ -182,7 +199,7 @@ export async function startPtyHost(opts: { registry?: PtyRegistry; restore?: boo
     }
     // A client that acks what it draws (flow-control.ts) is paced: one too far behind is sent the screen once it caught up.
     const metered = url.searchParams.get(FLOW_PARAM) === '1';
-    // `work attach`: that screen without the scrollback (its native terminal keeps your history).
+    // `dirigent attach`: that screen without the scrollback (its native terminal keeps your history).
     const screenOnlyCatchUp = url.searchParams.get(CATCH_UP_PARAM) === 'screen';
     // Its grid, when it takes the size as it attaches (`?cols=…&rows=…`, terminal-size.ts): the PTY is resized to it
     // before the snapshot. A hidden terminal states none, and changes nothing.
@@ -276,7 +293,7 @@ export async function startPtyHost(opts: { registry?: PtyRegistry; restore?: boo
           // client's grid first (a no-op when it is), and it answers the agent from now on.
           attached.lead();
           if (size) registry.resize(id, size.cols, size.rows);
-          registry.write(id, msg.data);
+          registry.input(id, msg.data);
         } else if (msg.type === 'resize') {
           // Only a grid the PTY would take is this client's size, and makes it the one used last.
           const asked = validGrid(msg.cols, msg.rows);
@@ -323,25 +340,34 @@ export async function startPtyHost(opts: { registry?: PtyRegistry; restore?: boo
       const interrupted = bestEffort('read the interrupted sessions', () => pendingInterrupted(), []) ?? [];
       if (interrupted.length) {
         report('info', `[pty-host] ${interrupted.length} session(s) were mid-turn when the last host stopped: telling them to continue`);
+        const idleIn = (id: string, pid: number) => {
+          const tool = registry.get(id)?.tool ?? 'claude';
+          return (
+            agentById(tool)
+              .live?.running()
+              .some((a) => a.pid === pid && a.state === 'idle') ?? false
+          );
+        };
         void carryOn(interrupted, {
           // Not restored, or its terminal ended meanwhile: nothing to wait for.
           pidOf: (id) => {
             const p = registry.get(id);
             return p && !p.exited ? p.pid : null;
           },
-          ready: (id, pid) => {
-            const tool = registry.get(id)?.tool ?? 'claude';
-            return (
-              agentById(tool)
-                .live?.running()
-                .some((a) => a.pid === pid && a.state === 'idle') ?? false
-            );
-          },
-          submit: (id, text) => {
-            const tool = registry.get(id)?.tool ?? 'claude';
-            return agentById(tool).input.submit((data) => Promise.resolve(registry.write(id, data)), text);
+          ready: (id, pid) => idleIn(id, pid),
+          // Never over what you started typing in it meanwhile (prompt-gate.ts): looked at again until it is free, and
+          // not at all once its agent is at work again (you sent something of your own).
+          submit: async (id, text) => {
+            const how = await typeWhenFree((t) => registry.typeIn(id, t), text, {
+              ready: () => {
+                const p = registry.get(id);
+                return !!p && !p.exited && idleIn(id, p.pid);
+              },
+            });
+            return how === 'left' ? 'left' : how === 'typed';
           },
           done: (id) => bestEffort(`mark ${id} carried on`, () => doneInterrupted(id)),
+          outcome: (id, how) => bestEffort(`keep ${id}'s carry-on for Activity`, () => recordCarriedOn(id, how)),
         }).then(
           (out) =>
             report(
@@ -363,7 +389,7 @@ export async function startPtyHost(opts: { registry?: PtyRegistry; restore?: boo
       registry.disposeAllKeepingState();
       // Every attached terminal's connection ends now: server.close() waits for open connections, and a dashboard
       // page connected straight here (a ticket) keeps its WebSocket for as long as the tab is open — the host
-      // never stopped (`work pty-host --stop` / `--restart` hung while a Terminal tab was open).
+      // never stopped (`dirigent pty-host --stop` / `--restart` hung while a Terminal tab was open).
       for (const c of wss.clients) c.terminate();
       wss.close();
       server.closeAllConnections();

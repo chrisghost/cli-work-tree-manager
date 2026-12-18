@@ -7,14 +7,14 @@ import { RepoAdminError, setRepoIgnored, setScanRoot } from '../../core/worktree
 import type { RepoSettingsWire } from '../../core/api-types.js';
 
 /**
- * `work config repo | ignore | root` — the Repos page's per-repo Settings panel (PUT /api/repos/:alias/settings) and its
+ * `dirigent config repo | ignore | root` — the Repos page's per-repo Settings panel (PUT /api/repos/:alias/settings) and its
  * Ignore / folders to scan (POST /api/repos/ignore, …/roots), straight on config.json through core (settings-admin.ts,
- * repo-admin.ts: under its lock, checked as the page checks them) — no work web needed. An open dashboard shows the
+ * repo-admin.ts: under its lock, checked as the page checks them) — no dirigent web needed. An open dashboard shows the
  * change on its next load of the page.
  */
 
 const KEYS = Object.keys(REPO_SETTING_PATH) as RepoSettingKey[];
-const LISTS: readonly RepoSettingKey[] = ['requiredChecks', 'reviewFocus'];
+const LISTS: readonly RepoSettingKey[] = ['requiredChecks', 'reviewFocus', 'planPaths'];
 
 function fail(message: string): void {
   console.error(chalk.red(message));
@@ -47,16 +47,20 @@ function show(s: RepoSettingsWire): void {
   const list = (v: string[] | null) => (v?.length ? v.join(' · ') : chalk.gray('(none)'));
   console.log(`${chalk.bold(s.alias)}  ${s.path}${s.origin ? chalk.gray(`  ${s.origin}`) : ''}${s.host ? chalk.gray(` (${s.host})`) : ''}`);
   console.log(`  devCommand      ${s.devCommand ?? chalk.gray('(none)')}`);
+  console.log(`  setupScript     ${s.setupScript ?? chalk.gray('(none)')}`);
+  console.log(`  archiveScript   ${s.archiveScript ?? chalk.gray('(none)')}`);
   console.log(`  requiredChecks  ${s.requiredChecks ? list(s.requiredChecks) : chalk.gray('(every check counts)')}`);
   console.log(`  reviews         ${s.reviews ?? chalk.gray('(as its group says, else asked)')}`);
   console.log(`  reviewFocus     ${list(s.reviewFocus)}`);
+  console.log(`  planMode        ${s.planMode ?? chalk.gray('(the global setting)')}`);
+  console.log(`  planPaths       ${list(s.planPaths)}`);
   console.log(`  color           ${s.color ?? chalk.gray('(none)')}`);
 }
 
-/** `work config repo <alias> [--set key=value]… [--unset key]… [--json]`. */
+/** `dirigent config repo <alias> [--set key=value]… [--unset key]… [--json]`. */
 export async function handleRepoSettings(args: string[], opts: { set: string[]; unset: string[]; json: boolean }): Promise<void> {
   const [alias] = args;
-  if (!alias) return fail(`Usage: work config repo <alias> [--set key=value]… [--unset key]… [--json]  (keys: ${KEYS.join(', ')})`);
+  if (!alias) return fail(`Usage: dirigent config repo <alias> [--set key=value]… [--unset key]… [--json]  (keys: ${KEYS.join(', ')})`);
   const changes: Array<{ key: RepoSettingKey; value: unknown }> = [];
   for (const a of opts.set) {
     const p = parseRepoSetting(a);
@@ -79,11 +83,13 @@ export async function handleRepoSettings(args: string[], opts: { set: string[]; 
   }
 }
 
-/** `work config ignore <path> [--off]` / `work config root <folder> [--off]`. */
+/** `dirigent config ignore <path> [--off]` / `dirigent config root <folder> [--off]`. */
 export async function handleIgnoreOrRoot(which: 'ignore' | 'root', args: string[], off: boolean): Promise<void> {
   const [folder] = args;
   if (!folder)
-    return fail(which === 'ignore' ? 'Usage: work config ignore <repo folder> [--off]' : 'Usage: work config root <folder> [--off]');
+    return fail(
+      which === 'ignore' ? 'Usage: dirigent config ignore <repo folder> [--off]' : 'Usage: dirigent config root <folder> [--off]',
+    );
   const p = path.resolve(folder);
   try {
     if (which === 'ignore') await setRepoIgnored(p, !off);

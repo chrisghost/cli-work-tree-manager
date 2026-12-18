@@ -24,7 +24,7 @@ import type {
 
 /**
  * Accounts (Claude Code logins, agents/claude/accounts.ts), managed from the dashboard's Accounts page with the same core
- * as `work account` (account-admin.ts), and moving a session between them (account-switch.ts):
+ * as `dirigent account` (account-admin.ts), and moving a session between them (account-switch.ts):
  *
  *   GET  /api/accounts                   → AccountsWire (a read: nothing started or changed)
  *   POST /api/accounts {name, folder?}   → AccountAddWire (400: a name or folder that can't be one)
@@ -54,6 +54,8 @@ export function mountAccountRoutes(
     readings?: () => UsageAccount[];
     /** Every session, for who is on which account (default: the history). */
     sessions?: () => readonly WorktreeSession[];
+    /** A line for the debug log: a move of all sessions' start and end (each one's own is the switcher's). */
+    log?: (line: string) => void;
   },
 ): void {
   const accountsNow = opts.accounts ?? (() => agentFor(loadConfig()).accounts);
@@ -63,7 +65,7 @@ export function mountAccountRoutes(
 
   /** Why nothing may be changed here, or null. */
   const cantManage = (accounts: AgentAccounts | undefined): string | null =>
-    opts.lookOnly ?? (accounts?.admin ? null : 'its accounts are not managed by work');
+    opts.lookOnly ?? (accounts?.admin ? null : 'its accounts are not managed by Dirigent');
 
   /** A refusal as the page reads it: a removal's sessions with whether they can be forced past. */
   const refused = (c: Context, e: unknown) => {
@@ -86,6 +88,7 @@ export function mountAccountRoutes(
           dir: a.dir,
           isDefault: a.isDefault,
           loggedIn: a.loggedIn,
+          ...(a.identity ? { identity: a.identity } : {}),
           liveSessions: a.live,
           archivedSessions: a.archived,
           usage: a.usage,
@@ -228,6 +231,7 @@ export function mountAccountRoutes(
         accountOf: (s) => s.account ?? DEFAULT_ACCOUNT,
         idOf: sessionIdFor,
         switchAccount: (id, name) => opts.switcher.switchAccount(id, name),
+        ...(opts.log ? { log: opts.log } : {}),
       },
       to,
       from,

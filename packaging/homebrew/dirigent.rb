@@ -1,13 +1,13 @@
-cask "work-desktop" do
+cask "dirigent" do
   # The release workflow (release.yml, the desktop job on macOS) fills in the
-  # version and sha256 and pushes this file to the tap as Casks/work-desktop.rb.
+  # version and sha256 and pushes this file to the tap as Casks/dirigent.rb.
   version "0.0.0"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
 
-  url "https://github.com/moberghr/cli-work-tree-manager/releases/download/v#{version}/WorkDesktop-osx-Portable.zip"
-  name "work"
-  desc "Desktop app for the work Git worktree manager, with the work CLI inside"
-  homepage "https://github.com/moberghr/cli-work-tree-manager"
+  url "https://github.com/moberghr/dirigent/releases/download/v#{version}/WorkDesktop-osx-Portable.zip"
+  name "Dirigent"
+  desc "Desktop app for Dirigent, with the dirigent CLI inside"
+  homepage "https://github.com/moberghr/dirigent"
 
   livecheck do
     url :url
@@ -19,18 +19,18 @@ cask "work-desktop" do
   depends_on arch: :arm64
   depends_on :macos
 
-  app "work.app"
+  app "Dirigent.app"
 
   # Not notarized yet (no Developer ID): without this, Gatekeeper refuses to
   # open the app Homebrew quarantined. Installing from this tap is the trust.
   postflight_steps do
-    run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/work.app"]
+    run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/Dirigent.app"]
   end
 
   uninstall quit: "hr.moberg.work-desktop"
 
   # Only what the app itself writes. ~/.work also holds the CLI's state
-  # (state.db, config.json, conversations), which the `work` formula shares.
+  # (state.db, config.json, conversations), which the `dirigent-cli` formula shares.
   # The PATH line the app adds to ~/.zshrc etc. ("# added by the work app")
   # stays; with ~/.work/bin gone it finds nothing.
   zap trash: [
