@@ -42,6 +42,7 @@ describe('demo mode is separated from the real machinery', () => {
       'src/core/status/attention.ts',
       'src/server/presence.ts', // pure who's-watching registry
       'src/core/pr/pr-watch.ts', // pure PR-watch policy (all I/O injected)
+      'src/core/worktree/setup-progress.ts', // pure: reads a setup's lines into the progress the bar shows
       'src/core/diff/overlap.ts', // pure: which sessions change the same files
       'src/core/diff/diff-looks.ts', // pure: your looks at a diff (the mark moving forward)
       'src/core/sessions/saved-prompts.ts', // pure: the default one-click prompts
