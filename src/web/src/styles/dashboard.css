@@ -9,7 +9,8 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
-  background: var(--bg);
+  /* The ground: the toolbar and the session list sit on it, the page is a panel laid over it, as in a Mac app's window. */
+  background: var(--sidebar-bg);
 }
 
 /* .wd-link-button: ui/ui.css (Button, the link kind). */
@@ -21,9 +22,14 @@
   align-items: center;
   gap: 12px;
   padding: 0 16px;
-  height: 48px;
-  background: var(--sidebar-bg, var(--header-bg));
-  border-bottom: 1px solid var(--border);
+  height: 52px;
+  /* A Mac toolbar: translucent, so what scrolls under it shows faintly, with a hairline for an edge. */
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border-bottom: 1px solid var(--hairline);
+  position: relative;
+  z-index: 5;
   flex-shrink: 0;
 }
 
@@ -34,13 +40,20 @@
   font-family: inherit;
   font-size: 15px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   cursor: pointer;
   padding: 4px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius);
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+.wd-dash-brand svg {
+  transition: transform var(--dur-3) var(--ease-spring);
+}
+.wd-dash-brand:hover svg {
+  transform: rotate(-12deg) scale(1.08);
 }
 /* The dev server's dashboard (dirigent web --dev): told apart from the real one at a glance. */
 .wd-dash-dev {
@@ -63,20 +76,14 @@
   margin: 0 0 0 8px;
   padding: 0;
   gap: 2px;
-  height: 100%;
-  align-items: stretch;
+  align-items: center;
 }
 .wd-dash-tabs li {
   display: flex;
-  align-items: stretch;
+  align-items: center;
 }
 
-/* The top bar's tabs: Tab (ui/ui.css). Where they sit: the underline shifted up onto the bar's border line, or
-   the active one's sits ON the border and looks like nothing. */
-.wd-dash-tab {
-  position: relative;
-  margin-bottom: -1px;
-}
+/* The top bar's tabs: Tab, the pill kind (ui/ui.css); the pill behind the one that is on slides between them. */
 
 .wd-dash-topnav-spacer {
   flex: 1;
@@ -96,10 +103,6 @@
     min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
-    /* Room below for the tab's underline, which sits on the bar's border (.wd-dash-tab): a scroller clips at its edge. */
-    align-self: flex-start;
-    height: calc(100% + 1px);
-    padding-bottom: 1px;
   }
   .wd-dash-tabs::-webkit-scrollbar {
     display: none;
@@ -150,10 +153,13 @@
   width: min(440px, calc(100vw - 16px));
   max-height: min(560px, calc(100vh - 80px));
   overflow: auto;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  animation: wd-menu-in var(--dur-1) var(--ease-out);
 }
 .wd-tasks-panel .wd-dash-tab-pane {
   padding: 12px 14px;
@@ -270,6 +276,42 @@
     transform: rotate(360deg);
   }
 }
+/* An agent waits for you: its glyph breathes in the cue's coral, so it is found from across the room. A state, not a
+   flourish, so it keeps breathing at a slower pace under reduced motion (a still glow, below). */
+.wd-status-icon.wd-rail-dot-needs_input {
+  animation: wd-cue-glow 2.6s ease-in-out infinite;
+}
+@keyframes wd-cue-glow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 0 transparent);
+  }
+  50% {
+    filter: drop-shadow(0 0 5px var(--cue));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wd-status-icon.wd-rail-dot-needs_input {
+    animation: none !important;
+    filter: drop-shadow(0 0 3px var(--cue));
+  }
+}
+/* Rows and panes arrive: a short rise and fade. After a page's first paint only what is new plays it. */
+@keyframes wd-row-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+@keyframes wd-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.wd-dash-main > .wd-dash-tab-pane {
+  animation: wd-page-in var(--dur-3) var(--ease-out) backwards;
+}
 @media (prefers-reduced-motion: reduce) {
   .wd-status-spin {
     animation: none;
@@ -288,6 +330,35 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  /* The page: a rounded panel with a hairline edge, floating on the window's ground. */
+  margin: 0 var(--space-2) var(--space-2) 0;
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-sm);
+}
+/* No rail's line between the ground and the panel until you reach for it (the divider still lights up under the pointer). */
+.wd-dash-body > .wd-resize-divider::before {
+  background: transparent;
+}
+.wd-dash-body > .wd-resize-divider:hover::before,
+.wd-dash-body > .wd-resize-divider.wd-resize-dragging::before {
+  background: var(--accent);
+}
+/* Edge to edge where there is no room for a frame (focus mode, a narrow window). */
+.wd-dash-focus .wd-dash-main {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+@media (max-width: 720px) {
+  .wd-dash-main {
+    margin: 0;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
 }
 
 /* ---- Tab common chrome ---------------------------------------------------*/
@@ -699,11 +770,14 @@
   min-width: 380px;
   max-width: min(640px, 70vw);
   padding: 10px 12px;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
   font-weight: normal;
+  animation: wd-menu-in var(--dur-1) var(--ease-out);
 }
 .wd-branches-pop .wd-branches-line {
   flex-direction: column;
@@ -1509,7 +1583,7 @@
   color: var(--fg);
   border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--shadow-lg);
   padding: 12px 18px 16px;
   font-size: 13px;
 }
@@ -1569,14 +1643,17 @@
   width: min(380px, calc(100vw - 16px));
   max-height: calc(100vh - 80px);
   overflow-y: auto;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
   color: var(--fg);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
   padding: 10px 14px 12px;
   font-size: 12px;
   line-height: 1.45;
+  animation: wd-menu-in var(--dur-1) var(--ease-out);
 }
 .wd-legend-title {
   font-size: 11px;
@@ -1707,14 +1784,17 @@
   width: min(420px, calc(100vw - 16px));
   max-height: min(70vh, 640px);
   overflow-y: auto;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
   color: var(--fg);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
   padding: 8px 14px 12px;
   font-size: 12px;
   line-height: 1.45;
+  animation: wd-menu-in var(--dur-1) var(--ease-out);
 }
 .wd-usage-note,
 .wd-usage-muted {
@@ -1853,12 +1933,15 @@
   z-index: 60;
   min-width: 220px;
   padding: 6px 4px 4px;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
   color: var(--fg);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
   font-size: 12px;
+  animation: wd-menu-in var(--dur-1) var(--ease-out);
 }
 .wd-help-version {
   margin: 0 0 4px;
@@ -1970,7 +2053,7 @@
   background: var(--bg);
   color: var(--fg);
   font-size: 13px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-md);
 }
 .wd-update-command {
   display: inline-flex;
@@ -2045,14 +2128,17 @@
   width: min(460px, calc(100vw - 16px));
   max-height: min(70vh, 640px);
   overflow-y: auto;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
   color: var(--fg);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
   padding: 8px 14px 12px;
   font-size: 12px;
   line-height: 1.45;
+  animation: wd-menu-in var(--dur-1) var(--ease-out);
 }
 .wd-activity-empty {
   color: var(--muted);
@@ -2377,7 +2463,7 @@ td.wd-st-col-when {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 6px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-md);
 }
 .wd-project-picker-option {
   display: flex;
@@ -2417,7 +2503,7 @@ td.wd-st-col-when {
   background: var(--fg);
   color: var(--bg);
   font-size: 12px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--shadow-md);
   cursor: pointer;
 }
 .wd-toast-error {
@@ -2438,11 +2524,14 @@ td.wd-st-col-when {
 }
 .wd-switcher {
   width: min(560px, calc(100vw - 32px));
-  background: var(--bg);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
+  animation: wd-menu-in var(--dur-1) var(--ease-out);
 }
 /* .wd-switcher-input: ui/ui.css (Input, bare). */
 .wd-switcher-list {
@@ -2813,7 +2902,7 @@ td.wd-st-col-when {
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--fg);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  box-shadow: var(--shadow-md);
 }
 .wd-host-health-unresponsive {
   border-color: var(--status-deleted-fg);
@@ -3889,7 +3978,7 @@ td.wd-st-col-when {
   color: var(--fg);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 6px 24px rgb(0 0 0 / 0.25);
+  box-shadow: var(--shadow-md);
   font-size: 12px;
   pointer-events: none;
 }

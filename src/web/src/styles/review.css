@@ -879,7 +879,7 @@ button.wd-comment-fold:hover,
   padding: 8px 14px;
   border-radius: 999px;
   color: #fff;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-md);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   font-size: 13px;
   cursor: pointer;

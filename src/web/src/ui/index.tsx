@@ -1,4 +1,5 @@
 export { Menu, type MenuEntry, type MenuItem, type MenuProps, type MenuSwatch, type MenuSwatches } from './Menu.js';
+import { useRef } from 'react';
 import type {
   ButtonHTMLAttributes,
   HTMLAttributes,
@@ -8,6 +9,9 @@ import type {
   SelectHTMLAttributes,
   TextareaHTMLAttributes,
 } from 'react';
+import { useThumb } from './useThumb.js';
+
+export { useThumb };
 
 /**
  * The shared pieces of the web UI: one implementation of each control (styles: ui.css, on the scale in
@@ -107,8 +111,15 @@ export function Segmented<T extends string>({
   className?: string;
 }) {
   const tabs = kind === 'tabs';
+  const strip = useRef<HTMLSpanElement>(null);
+  useThumb(strip, '.wd-segmented-btn-on');
   return (
-    <span className={['wd-segmented', className ?? ''].filter(Boolean).join(' ')} role={tabs ? 'tablist' : 'group'} aria-label={label}>
+    <span
+      ref={strip}
+      className={['wd-segmented', className ?? ''].filter(Boolean).join(' ')}
+      role={tabs ? 'tablist' : 'group'}
+      aria-label={label}
+    >
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -171,13 +182,19 @@ export function TextArea({ className, ...rest }: TextareaHTMLAttributes<HTMLText
  * Code): its label, underlined when it is the one on. A strip of a few short choices inside a view is a
  * Segmented (`kind="tabs"`) instead. The strip itself (a `role="tablist"`) is the page's.
  */
-export function Tab({ active, className, children, ...rest }: { active: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
+export function Tab({
+  active,
+  pill,
+  className,
+  children,
+  ...rest
+}: { active: boolean; pill?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"
       role="tab"
       aria-selected={active}
-      className={['wd-tab', active ? 'wd-tab-on' : '', className ?? ''].filter(Boolean).join(' ')}
+      className={['wd-tab', pill ? 'wd-tab-pill' : '', active ? 'wd-tab-on' : '', className ?? ''].filter(Boolean).join(' ')}
       {...rest}
     >
       {children}
