@@ -1020,3 +1020,13 @@ progress::-moz-progress-bar {
   border-radius: var(--radius-pill);
   background: var(--accent);
 }
+
+/* ── Icon: a line glyph beside a button's words (ui/icons.tsx) ─────────────────────────────────────────── */
+.wd-icon {
+  flex-shrink: 0;
+  opacity: 0.8;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+button:hover > .wd-icon {
+  opacity: 1;
+}
